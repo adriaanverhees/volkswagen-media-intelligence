@@ -1,0 +1,3 @@
+# Voorbeeld. Zet het echte wachtwoord NOOIT in dit bestand of in GitHub,
+# maar in Cloudflare: Settings > Variables and Secrets > Add > Secret.
+ADMIN_PASSWORD=kies-een-lang-wachtwoord-van-minstens-12-tekens

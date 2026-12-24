@@ -1,0 +1,10 @@
+{
+  // Alleen voor lokale tests: nagebootst internet en AI, nooit voor productie.
+  "name": "vmi-test",
+  "main": "test/entry.ts",
+  "compatibility_date": "2026-06-01",
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*", "/__test/*"] },
+  "durable_objects": { "bindings": [{ "name": "HUB", "class_name": "NewsHub" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["NewsHub"] }],
+  "vars": { "ADMIN_PASSWORD": "lokaal-testwachtwoord" }
+}

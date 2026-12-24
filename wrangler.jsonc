@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Deze naam bepaalt het webadres: <naam>.<jouw-subdomein>.workers.dev
+  "name": "volkswagen-media-intelligence",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-06-01",
+  "workers_dev": true,
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  "durable_objects": { "bindings": [{ "name": "HUB", "class_name": "NewsHub" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["NewsHub"] }],
+  "ai": { "binding": "AI" },
+  // Elke 10 minuten een controle; de instelling "verzamelinterval" bepaalt of er echt verzameld wordt.
+  "triggers": { "crons": ["*/10 * * * *"] },
+  "observability": { "enabled": true }
+}
