@@ -21,7 +21,7 @@ export async function handle(c: NewsHub, req: Request): Promise<Response> {
     if (p.startsWith('admin/') || p === 'logout') {
       if (!(await isAdmin(c, req))) throw new Bad('Niet ingelogd', 401);
       if (req.method === 'POST') sameOrigin(req, u);
-      if (p === 'logout') { c.all('DELETE FROM sessions WHERE hash=?', await sha(cookie(req))); return json({ ok: true }, 200, { 'Set-Cookie': cook('', 0) }); }
+      if (p === 'logout') { c.all('DELETE FROM sessions WHERE hash=?', await sha(cookie(req) + c.password)); return json({ ok: true }, 200, { 'Set-Cookie': cook('', 0) }); }
       return await admin(c, req, u, p.slice(6));
     }
     if (req.method !== 'GET') throw new Bad('Alleen lezen', 405);
@@ -42,7 +42,7 @@ const cookie = (r: Request) => /(?:^|;\s*)vmi=([a-f0-9]{64})/.exec(r.headers.get
 const cook = (v: string, age: number) => `vmi=${v}; Path=/api; HttpOnly; Secure; SameSite=Strict; Max-Age=${age}`;
 async function isAdmin(c: NewsHub, r: Request): Promise<boolean> {
   const t = cookie(r);
-  return !!t && !!c.password && !!c.one('SELECT 1 x FROM sessions WHERE hash=? AND expires>?', await sha(t), Date.now());
+  return !!t && !!c.password && !!c.one('SELECT 1 x FROM sessions WHERE hash=? AND expires>?', await sha(t + c.password), Date.now());
 }
 function sameOrigin(req: Request, u: URL): void {
   const o = req.headers.get('Origin');
@@ -69,7 +69,7 @@ async function login(c: NewsHub, req: Request): Promise<Response> {
   if (diff) { c.all('INSERT INTO login_fails VALUES (?,?)', ip, now); throw new Bad('Onjuist wachtwoord', 401); }
   const t = [...crypto.getRandomValues(new Uint8Array(32))].map((x) => x.toString(16).padStart(2, '0')).join('');
   c.all('DELETE FROM sessions WHERE expires<?', now);
-  c.all('INSERT INTO sessions VALUES (?,?)', await sha(t), now + 30 * DAY);
+  c.all('INSERT INTO sessions VALUES (?,?)', await sha(t + c.password), now + 30 * DAY);
   return json({ ok: true }, 200, { 'Set-Cookie': cook(t, 30 * 86400) });
 }
 

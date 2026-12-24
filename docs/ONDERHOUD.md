@@ -10,7 +10,7 @@
 
 **Twee verhalen horen bij elkaar, of juist niet.** Gebruik *Duplicatenbeheer* of de knop *Splitsen*. De correctie telt mee voor nieuwe berichten.
 
-**Wachtwoord wijzigen.** Pas `ADMIN_PASSWORD` aan in Cloudflare. Bestaande sessies blijven maximaal 30 dagen geldig; log uit om de huidige direct te beëindigen.
+**Wachtwoord wijzigen.** Pas `ADMIN_PASSWORD` aan in Cloudflare. Je bent daarna op alle apparaten uitgelogd.
 
 **Database wijzigen.** Voeg een regel toe aan het einde van `MIGRATIONS` in `src/db.ts`. Pas bestaande regels nooit aan.
 
