@@ -74,7 +74,7 @@ async function login(c: NewsHub, req: Request): Promise<Response> {
 }
 
 // ---------- Openbaar ----------
-const COLS = 'id,title,title_src,summary,facts,why,note,category,region,kind,official,independent_review,importance,sentiment,sentiment_why,basis,day,first_at,last_at,pubs,parent_id,ai_status';
+const COLS = 'id,title,title_src,summary,facts,why,note,category,region,kind,official,independent_review,importance,sentiment,sentiment_why,basis,day,first_at,last_at,pubs,parent_id,ai_status,ai_model';
 function hydrate(c: NewsHub, rows: Row[]): any[] {
   const out: any[] = [];
   for (let i = 0; i < rows.length; i += 90) {

@@ -32,7 +32,7 @@ export function findModels(text: string, models: Model[]): string[] {
   if (hit.includes('idpolo') && !/(?<!id\.? ?)polo/.test(t)) hit = hit.filter((x) => x !== 'polo');
   return hit;
 }
-const ADS = /\b(te koop|occasions?|tweedehands (?:auto|volkswagen|vw)s? kopen|private lease aanbieding|for sale|used cars? for sale|gebrauchtwagen(?:markt| kaufen| angebote)|jahreswagen kaufen|dealer inventory|voorraad(?:auto)?|proefrit aanvragen|bekijk ons aanbod|coupon|gutschein|kortingscode|leasing[- ]?deal|leasingangebot|lease deals?)\b|\bkm-?stand\b|\b\d{2,3}[.,]\d{3} ?km\b.*€/;
+const ADS = /\b(te koop|occasions?|tweedehands (?:auto|volkswagen|vw)s? kopen|private lease aanbieding|for sale|used cars? for sale|gebrauchtwagen(?:markt| kaufen| angebote)|jahreswagen kaufen|dealer inventory|voorraad(?:auto)?|proefrit aanvragen|bekijk ons aanbod|coupon|gutschein|kortingscode|leasing[- ]?deal|leasingangebot|lease deals?)\b|^gebrauchte?r?s? (?:vw|volkswagen)|\bkm-?stand\b|\b\d{2,3}[.,]\d{3} ?km\b.*€/;
 const JUNK = /\b(horoscope|stock forecast 20|golfbaan|golf course|golf club|golfclub|golfer|pga tour|ryder cup|liv golf|water ?polo|polo shirt|poloshirt|golfkriel|golfstaaten|golfstaten|golf von|golf van)\b/;
 
 /** Waarom iets wel of niet bij Volkswagen hoort. */
@@ -47,8 +47,8 @@ export function relevance(title: string, excerpt: string, models: Model[]): { ok
 }
 
 const COMPARE = /\b(vergelijkende test|dubbeltest|multitest|vergelijkingstest|comparison test|group test|twin test|vergleichstest|versus|vs\.?)\b/;
-const REVIEW = /\b(rijtest|autotest|duurtest|rijimpressie|eerste kennismaking|eerste rit|wij reden|getest|gereden|review|road ?test|first drive|long[- ]term test|driven|fahrbericht|im test|einzeltest|dauertest|erste fahrt|testrit|test drive)\b|^test\b|\btest:|:\s*test\b/;
-const NOTREVIEW = /\b(crash ?test|euro ?ncap|software ?test|test ?fabriek|testfase|accutest|under review|strategic review|reviews? (?:its|plans|strategy)|review of (?:its|the) (?:strategy|plants)|wltp|elandtest)\b/;
+const REVIEW = /\b(rijtest|autotest|duurtest|rijimpressie|eerste kennismaking|eerste rit|wij reden|getest|gereden|review|road ?test|first drive|long[- ]term test|driven|fahrbericht|im test|einzeltest|dauertest|erste fahrt|testrit|test drive|testverslag|getestet)\b|^test\b|\btest:|:\s*test\b/;
+const NOTREVIEW = /\b(crash ?test|euro ?ncap|software ?test|test ?fabriek|testfase|accutest|under review|strategic review|reviews? (?:its|plans|strategy)|review of (?:its|the) (?:strategy|plants)|wltp|elandtest|\w+-driven)\b|-driven\b/;
 export function reviewKind(title: string): 'rijtest' | 'vergelijk' | null {
   const t = fold(title);
   if (NOTREVIEW.test(t)) return null;
@@ -80,8 +80,10 @@ export function categorise(title: string, excerpt: string, review: string | null
   const t = fold(title), e = fold(excerpt);
   const inTitle = RULES.filter(([, r]) => r.test(t)).map(([k]) => k);
   const inText = RULES.filter(([k, r]) => !inTitle.includes(k) && r.test(e)).map(([k]) => k);
-  const ranked = review ? [review, ...inTitle, ...inText] : [...inTitle, ...inText];
-  return { category: ranked[0] || 'algemeen', tags: [...new Set(ranked.slice(1))].slice(0, 5) };
+  // Een los woord in de omschrijving is zwak bewijs: dan hooguit een neutrale hoofdcategorie, de rest wordt tag.
+  const weak = inText.find((k) => ['ev', 'innovatie', 'verkoop', 'financieel'].includes(k));
+  const category = review || inTitle[0] || weak || 'algemeen';
+  return { category, tags: [...new Set([...inTitle, ...inText])].filter((k) => k !== category).slice(0, 5) };
 }
 const BASE: Record<string, number> = { veiligheid: 62, strategie: 55, nieuwmodel: 58, financieel: 52, verkoop: 50, rijtest: 48, vergelijk: 50, reputatie: 52, group: 45, marketing: 44, merk: 44, productie: 46, ev: 44, innovatie: 44, concurrentie: 42, productupdate: 40, duurzaamheid: 36, bedrijfswagens: 32, algemeen: 34 };
 /** Algemene nieuwswaarde 0-100, los van persoonlijke voorkeur. */

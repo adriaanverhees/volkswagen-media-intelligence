@@ -58,7 +58,8 @@ CREATE TABLE usage (day TEXT NOT NULL, metric TEXT NOT NULL, value REAL NOT NULL
 CREATE TABLE sessions (hash TEXT PRIMARY KEY, expires INTEGER NOT NULL);
 CREATE TABLE login_fails (ip TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE robots (host TEXT PRIMARY KEY, body TEXT NOT NULL, at INTEGER NOT NULL);
-`];
+`,
+'ALTER TABLE stories ADD COLUMN ai_model TEXT'];
 
 export const DEFAULTS: Record<string, string> = {
   interval_min: '60', default_view: 'week', personalisation: '1', read_articles: '1', ai_daily_neurons: '9000',
@@ -120,8 +121,32 @@ export function migrate(sql: Sql, now: number): void {
     sql.exec(MIGRATIONS[i]);
     sql.exec('INSERT INTO migrations VALUES (?,?)', i + 1, now);
     if (i === 0) seed(sql, now);
+    if (i === 1) second(sql);
   }
   for (const [k, val] of Object.entries(DEFAULTS)) sql.exec('INSERT OR IGNORE INTO settings VALUES (?,?)', k, val);
+}
+/** Versie 2: bredere Bing-dekking (Google News weigert vaak cloudservers) en een schone start van de proefverzameling. */
+function second(sql: Sql): void {
+  const q: [string, string, string, number][] = [];
+  const main: Record<string, string[]> = {
+    nl: ['Volkswagen', 'VW', 'Volkswagen Nederland', 'Volkswagen elektrisch', 'Volkswagen verkoop marktaandeel', 'Volkswagen reclame campagne', 'Volkswagen test', 'Volkswagen fabriek staking', 'Volkswagen terugroepactie', 'Volkswagen prijs', 'Volkswagen Group', 'Volkswagen strategie'],
+    en: ['Volkswagen', 'Volkswagen Group', 'Volkswagen review', 'Volkswagen first drive', 'Volkswagen EV', 'Volkswagen recall', 'Volkswagen sales', 'Volkswagen advertising campaign', 'Volkswagen brand marketing', 'Volkswagen strategy Blume', 'Volkswagen software Rivian', 'Volkswagen China', 'Volkswagen plant workers', 'Volkswagen reuters', 'Volkswagen bloomberg'],
+    de: ['Volkswagen', 'VW Konzern', 'VW Fahrbericht', 'VW Test', 'VW Rückruf', 'VW Absatz', 'VW Werbung Kampagne', 'VW Elektroauto', 'VW Werk', 'VW Vergleichstest'],
+  };
+  const models = ['Golf', 'Polo', 'T-Roc', 'T-Cross', 'Tiguan', 'Tayron', 'Passat', 'Touareg', 'Taigo', 'ID.3', 'ID.4', 'ID.7', 'ID. Buzz', 'ID. Polo', 'ID. Cross'];
+  for (const l of ['nl', 'en', 'de']) {
+    main[l].forEach((t, i) => { q.push([t, l, '8:1', i ? 120 : 60]); if (!i) q.push([t, l, '8:11', 60], [t, l, '8:21', 120]); });
+    for (const m of models) q.push([`Volkswagen ${m}`, l, '8:1', 240]);
+  }
+  sql.exec("DELETE FROM sources WHERE kind='bing'");
+  for (const [t, l, w, iv] of q) sql.exec("INSERT OR IGNORE INTO sources(kind,name,url,lang,window,interval_min,type) VALUES ('bing',?,?,?,?,?,'zoek')", t, t, l, w, iv);
+  // Eenmalige terugblik van 30 dagen
+  for (const l of ['nl', 'en', 'de']) for (const t of [...main[l], ...models.map((m) => `Volkswagen ${m}`)]) sql.exec("INSERT OR IGNORE INTO sources(kind,name,url,lang,window,once,interval_min,type) VALUES ('bing',?,?,?,'9:1',1,60,'zoek')", 'Terugblik: ' + t, t, l);
+  // Alleen de proefverzameling van de eerste minuten; alles wordt opnieuw opgehaald met de verbeterde regels.
+  if (Number(one(sql, 'SELECT COUNT(*) n FROM feedback')!.n) === 0 && Number(one(sql, 'SELECT COUNT(*) n FROM publications')!.n) < 400) {
+    for (const t of ['publications', 'url_alias', 'story_tags', 'story_models', 'reviews', 'model_overviews', 'reports', 'search', 'stories', 'jobs', 'errors']) sql.exec(`DELETE FROM ${t}`);
+    sql.exec('UPDATE sources SET last_attempt=NULL, etag=NULL, last_modified=NULL, fails=0, last_error=NULL, found=0, added=0');
+  }
 }
 function seed(sql: Sql, now: number): void {
   CATEGORIES.forEach(([id, name, pref], i) => {

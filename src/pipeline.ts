@@ -116,6 +116,8 @@ function publisherOf(domain: string, name?: string): { name: string; region: str
   const official = /(^|\.)(volkswagen|vw)[\w-]*\./.test(domain) ? 1 : 0;
   return { name: name || domain, region: /\.nl$/.test(domain) ? 'NL' : 'INT', quality: 0.5, official };
 }
+/** Bij doorplaatsingen op MSN telt de oorspronkelijke uitgever. */
+const domainByName = (n: string) => Object.entries(KNOWN).find(([, k]) => k[0].toLowerCase() === n.toLowerCase())?.[0] ?? (norm(n).replace(/ /g, '-') || 'msn.com');
 interface Pending { raw: RawItem; s: Row; urlNorm: string; titleNorm: string; domain: string; pub: ReturnType<typeof publisherOf>; at: number; dateKnown: number; hash: string | null; models: string[]; review: string | null; vec: Int8Array | null }
 
 export async function ingest(c: Ctx, batches: { s: Row; items: RawItem[] }[]): Promise<{ found: number; added: number; dups: number }> {
@@ -128,12 +130,13 @@ export async function ingest(c: Ctx, batches: { s: Row; items: RawItem[] }[]): P
     if (!urlNorm) continue;
     if (raw.at !== null && now - raw.at > 120 * DAY) continue;
     if (isSponsored(raw.title) || !relevance(raw.title, s.type === 'zoek' ? raw.excerpt : raw.excerpt.slice(0, 500), models).ok) continue;
+    if (/^youtube/i.test(raw.publisher || '')) continue; // video's zonder journalistieke tekst
     found++;
     if (seen.has(urlNorm)) { dups++; continue; }
     seen.add(urlNorm);
     if (c.one('SELECT 1 x FROM publications WHERE url_norm=? UNION ALL SELECT 1 FROM url_alias WHERE url_norm=?', urlNorm, urlNorm)) { dups++; continue; }
     const direct = domainOf(raw.url), via = direct === 'news.google.com';
-    const domain = via ? domainOf(raw.publisherUrl || '') || norm(raw.publisher || '') || 'onbekend' : direct;
+    const domain = via ? domainOf(raw.publisherUrl || '') || norm(raw.publisher || '') || 'onbekend' : direct === 'msn.com' && raw.publisher ? domainByName(raw.publisher) : direct;
     const titleNorm = norm(raw.title).slice(0, 300);
     if (seen.has(domain + '|' + titleNorm)) { dups++; continue; }
     seen.add(domain + '|' + titleNorm);
@@ -147,7 +150,7 @@ export async function ingest(c: Ctx, batches: { s: Row; items: RawItem[] }[]): P
       continue;
     }
     const at = raw.at === null || raw.at > now + 10 * MIN ? now : raw.at;
-    list.push({ raw, s, urlNorm, titleNorm, domain, pub: publisherOf(domain, raw.publisher || (s.kind === 'rss' ? s.name : '')), at, dateKnown: raw.at === null ? 0 : 1, hash: raw.excerpt.length > 140 ? (await sha(norm(raw.excerpt))).slice(0, 24) : null, models: findModels(raw.title + ' ' + raw.excerpt.slice(0, 300), models), review: reviewKind(raw.title), vec: null });
+    list.push({ raw, s, urlNorm, titleNorm, domain, pub: publisherOf(domain, raw.publisher || (s.kind === 'rss' ? s.name : '')), at, dateKnown: raw.at === null ? 0 : 1, hash: raw.excerpt.length > 140 ? (await sha(norm(raw.excerpt))).slice(0, 24) : null, models: findModels(raw.title + ' ' + raw.excerpt.slice(0, 300), models), review: ['titel', 'model'].includes(relevance(raw.title, '', models).reason) ? reviewKind(raw.title) : null, vec: null });
   }
   if (!list.length) return { found, added, dups };
   list.sort((a, b) => a.at - b.at);
@@ -269,11 +272,13 @@ async function embedMissing(c: Ctx): Promise<boolean> {
 
 // ---------- Analyse ----------
 export const aiReady = (c: Ctx) => !!c.ai && c.num('ai_pause') <= Date.now() && c.used('neurons') < Math.min(9800, c.num('ai_daily_neurons'));
+let lastModel = '';
 async function ask(c: Ctx, system: string, user: string, max: number): Promise<string> {
   let err: unknown;
   for (const m of [c.get('ai_model'), c.get('ai_fallback')]) {
-    try { const r = await chat(c.ai, m, system, user, max); c.use('neurons', r.neurons); c.use('ai_calls', 1); if (r.text.trim()) return r.text; err = new Error('Leeg antwoord van ' + m); }
+    try { const r = await chat(c.ai, m, system, user, max); c.use('neurons', r.neurons); c.use('ai_calls', 1); if (r.text.trim()) { lastModel = m; return r.text; } err = new Error('Leeg antwoord van ' + m); }
     catch (e) { err = e; if (e instanceof QuotaError) throw e; }
+    if (!c.one('SELECT 1 x FROM errors WHERE scope=? AND at>?', 'AI-model ' + m, Date.now() - 60 * MIN)) c.error('AI-model ' + m, err);
   }
   throw err;
 }
@@ -327,19 +332,23 @@ async function analyse(c: Ctx, s: Row): Promise<void> {
   const source = parts.join('\n\n').replace(/[<>]/g, ' ').slice(0, 7000);
   const extra = basis === 'kop' ? '\nLet op: alleen koppen beschikbaar. Geef geen feiten die niet in de kop staan.' : '';
   let a = readAnalysis(await ask(c, storyPrompt(cats, test), `<bron>\n${source}\n</bron>${extra}`, test ? 1500 : 900), source, cats.map((x) => x.id));
+  const usedModel = lastModel;
   if (!a) throw new Error('Antwoord van AI was onbruikbaar');
   const ruleRelevant = relevance(s.title_src, '', c.models()).ok;
   const official = !!s.official;
   let kind = s.kind as string;
   if (!official && a.kind && a.kind !== 'persbericht' && !(isTest(kind) && a.kind === 'nieuws' && basis === 'kop')) kind = a.kind;
-  let category = a.category ?? s.category;
+  // Een test van een ander merk is concurrentienieuws, geen Volkswagen-rijtest.
+  const other = isTest(kind) && !a.vwTested;
+  if (other) kind = 'nieuws';
+  let category = other ? 'concurrentie' : a.category ?? s.category;
   if (isTest(kind)) category = kind === 'rijtest' ? 'rijtest' : 'vergelijk'; else if (category === 'rijtest' || category === 'vergelijk') category = s.category === 'rijtest' || s.category === 'vergelijk' ? 'algemeen' : s.category;
   const hidden = !a.relevant && !ruleRelevant ? 1 : 0;
   const summary = a.summary || 'Er is te weinig openbare informatie voor een betrouwbare samenvatting. Open de originele bron voor het volledige bericht.';
   const tags = a.tags.length ? a.tags : c.all('SELECT tag FROM story_tags WHERE story_id=?', s.id).map((t) => t.tag);
   c.tx(() => {
-    c.all(`UPDATE stories SET title=?, summary=?, facts=?, why=?, note=?, category=?, region=COALESCE(?,region), kind=?, independent_review=?, ai_importance=?, sentiment=?, sentiment_why=?, basis=?, hidden=CASE WHEN locked=1 THEN hidden ELSE ? END, hidden_why=?, ai_status='klaar', ai_tries=ai_tries+1, ai_pubs=pubs, ai_at=? WHERE id=?`,
-      a!.title || s.title_src, summary, JSON.stringify(basis === 'kop' ? [] : a!.facts), basis === 'kop' ? '' : a!.why, a!.dropped ? 'Niet te controleren cijfers zijn automatisch weggelaten.' : '', category, a!.region, kind, isTest(kind) && !official ? 1 : 0, a!.importance, a!.sentiment, a!.sentimentWhy, basis, hidden, hidden ? 'AI: gaat niet over Volkswagen' : '', Date.now(), s.id);
+    c.all(`UPDATE stories SET title=?, summary=?, facts=?, why=?, note=?, category=?, region=COALESCE(?,region), kind=?, independent_review=?, ai_importance=?, sentiment=?, sentiment_why=?, basis=?, hidden=CASE WHEN locked=1 THEN hidden ELSE ? END, hidden_why=?, ai_status='klaar', ai_tries=ai_tries+1, ai_pubs=pubs, ai_model=?, ai_at=? WHERE id=?`,
+      a!.title || s.title_src, summary, JSON.stringify(basis === 'kop' ? [] : a!.facts), basis === 'kop' ? '' : a!.why, a!.dropped ? 'Niet te controleren cijfers zijn automatisch weggelaten.' : '', category, a!.region, kind, isTest(kind) && !official ? 1 : 0, a!.importance, a!.sentiment, a!.sentimentWhy, basis, hidden, hidden ? 'AI: gaat niet over Volkswagen' : '', usedModel, Date.now(), s.id);
     setTags(c, s.id, tags.filter((t) => t !== category), findModels(source, c.models()).slice(0, 6));
     if (isTest(kind) && !official && a!.review) {
       const r = a!.review;

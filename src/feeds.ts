@@ -85,6 +85,8 @@ export function cleanGoogle(i: RawItem): RawItem {
   return { ...i, title, excerpt: '' }; // omschrijving van Google herhaalt alleen de kop
 }
 export function cleanBing(i: RawItem): RawItem {
+  // "AutoWeek on MSN" is een doorplaatsing van AutoWeek.
+  if (i.publisher) i = { ...i, publisher: i.publisher.replace(/ (?:on|via|auf|op) MSN$/i, '').replace(/^\./, '') };
   try {
     const u = new URL(i.url);
     const real = /(^|\.)bing\.com$/.test(u.hostname) ? u.searchParams.get('url') : null;
@@ -102,7 +104,11 @@ export function parseGdelt(json: string): RawItem[] {
 const ED: Record<string, string> = { nl: 'hl=nl&gl=NL&ceid=NL:nl', en: 'hl=en-GB&gl=GB&ceid=GB:en', de: 'hl=de&gl=DE&ceid=DE:de' };
 export function queryUrl(kind: string, q: string, lang: string, window = 'when:3d'): string {
   if (kind === 'gnews') return `https://news.google.com/rss/search?q=${encodeURIComponent(q + ' ' + window)}&${ED[lang] || ED.en}`;
-  if (kind === 'bing') return `https://www.bing.com/news/search?q=${encodeURIComponent(q)}&format=rss&setlang=${lang}&cc=${lang === 'en' ? 'gb' : lang}`;
+  if (kind === 'bing') {
+    // window: "<periode>:<eerste resultaat>", periode 8 = 7 dagen, 9 = 30 dagen
+    const [iv, first] = window.includes('when') ? ['8', '1'] : window.split(':');
+    return `https://www.bing.com/news/search?q=${encodeURIComponent(q)}&first=${first || 1}&qft=${encodeURIComponent(`sortbydate="1" interval="${iv || 8}"`)}&format=rss&setmkt=${{ nl: 'nl-NL', de: 'de-DE' }[lang] ?? 'en-GB'}`;
+  }
   return `https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(q)}&mode=artlist&maxrecords=150&format=json&sort=datedesc&timespan=2d`;
 }
 export function readItems(kind: string, body: string): RawItem[] {

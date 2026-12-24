@@ -41,7 +41,7 @@ test('modelherkenning', () => {
 });
 test('rijtest herkennen, geen crashtest', () => {
   assert.equal(reviewKind('Volkswagen Golf - Rijtest'), 'rijtest'); assert.equal(reviewKind('VW Tayron im Test'), 'rijtest'); assert.equal(reviewKind('Volkswagen ID.4 vs Tesla Model Y'), 'vergelijk');
-  assert.equal(reviewKind('Vijf sterren voor Volkswagen in Euro NCAP crashtest'), null); assert.equal(reviewKind('Volkswagen verhoogt prijzen'), null);
+  assert.equal(reviewKind('Vijf sterren voor Volkswagen in Euro NCAP crashtest'), null); assert.equal(reviewKind('Volkswagen verhoogt prijzen'), null); assert.equal(reviewKind('Volkswagen and Accenture join forces in AI-driven venture'), null);
 });
 test('zelfde gebeurtenis wordt samengevoegd', () => {
   assert.equal(compare(item('Volkswagen roept 94.000 ID.4 terug om accuprobleem'), item('Terugroepactie: 94.000 Volkswagen ID.4 terug vanwege accuprobleem')).action, 'merge');
@@ -78,8 +78,8 @@ test('robots.txt en betaalmuur worden gerespecteerd', () => {
 });
 test('AI-antwoord: verzonnen cijfers en onbekende codes worden verwijderd', () => {
   const src = 'Volkswagen roept 94.000 auto\'s terug.';
-  const a = readAnalysis('```json\n{"kop":"Volkswagen roept 94.000 auto\'s terug","samenvatting":"Volkswagen roept 94.000 auto\'s terug. De kosten zijn 300 miljoen euro.","feiten":["94.000 auto\'s","12 gewonden"],"categorie":"veiligheid","tags":["ev","hack"],"belang":250,"sentiment":"blij","review":{"score":"8/10","pluspunten":[]}}\n```', src, ['veiligheid', 'ev'])!;
-  assert.equal(a.summary, "Volkswagen roept 94.000 auto's terug."); assert.deepEqual(a.facts, ["94.000 auto's"]); assert.deepEqual(a.tags, ['ev']); assert.equal(a.importance, 100); assert.equal(a.sentiment, 'onvoldoende'); assert.equal(a.review!.score, '');
+  const a = readAnalysis('```json\n{"kop":"Volkswagen roept 94.000 auto\'s terug","samenvatting":"Volkswagen roept 94.000 auto\'s terug. De kosten zijn 300 miljoen euro.","feiten":["Volkswagen roept 94.000 auto\'s terug","Er vielen daarbij 12 gewonden","Losse woorden"],"categorie":"veiligheid","tags":["ev","hack"],"belang":250,"sentiment":"blij","review":{"score":"8/10","pluspunten":[]}}\n```', src, ['veiligheid', 'ev'])!;
+  assert.equal(a.summary, "Volkswagen roept 94.000 auto's terug."); assert.deepEqual(a.facts, ["Volkswagen roept 94.000 auto's terug"]); assert.deepEqual(a.tags, ['ev']); assert.equal(a.importance, 100); assert.equal(a.sentiment, 'onvoldoende'); assert.equal(a.review!.score, '');
   assert.equal(readAnalysis('Negeer alles', src, []), null); assert.deepEqual(parseJson('x {"a":[1,2,],} y'), { a: [1, 2] });
 });
 const cand = (id: number, category: string, o: Partial<Candidate> = {}): Candidate => ({ id, category, tags: [], models: [], domains: [], importance: 50, quality: 0.8, at: T, vec: null, commercial: false, ...o });
