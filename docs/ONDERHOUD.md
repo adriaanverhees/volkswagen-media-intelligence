@@ -12,6 +12,8 @@
 
 **Wachtwoord wijzigen.** Pas `ADMIN_PASSWORD` aan in Cloudflare. Je bent daarna op alle apparaten uitgelogd.
 
+**Toegangscode.** Stel je in bij *Toegang en team*. Een nieuwe code sluit iedereen uit die de nieuwe nog niet heeft ingevuld. Zonder code is de site openbaar.
+
 **Database wijzigen.** Voeg een regel toe aan het einde van `MIGRATIONS` in `src/db.ts`. Pas bestaande regels nooit aan.
 
 **Kosten.** Blijf op Workers Free. Bij een limiet stopt de betreffende dienst tot de volgende dag; er volgt geen rekening. Upgraden kan later zonder de site te verbouwen.

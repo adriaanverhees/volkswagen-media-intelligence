@@ -231,7 +231,7 @@ export function setTags(c: Ctx, id: number, tags: string[], models: string[] | n
 export function refresh(c: Ctx, id: number): void {
   const s = c.one('SELECT * FROM stories WHERE id=?', id), pubs = c.all('SELECT title,publisher,published_at,quality,official,excerpt,domain FROM publications WHERE story_id=? ORDER BY published_at', id);
   if (!s) return;
-  if (!pubs.length) { c.all('DELETE FROM search WHERE rowid=?', id); for (const t of ['story_tags', 'story_models', 'reviews', 'feedback']) c.all(`DELETE FROM ${t} WHERE story_id=?`, id); c.all('DELETE FROM stories WHERE id=?', id); return; }
+  if (!pubs.length) { c.all('DELETE FROM search WHERE rowid=?', id); for (const t of ['story_tags', 'story_models', 'reviews', 'feedback', 'team_votes']) c.all(`DELETE FROM ${t} WHERE story_id=?`, id); c.all('DELETE FROM stories WHERE id=?', id); return; }
   const n = new Set(pubs.map((p) => p.domain)).size, q = Math.max(...pubs.map((p) => p.quality)), off = pubs.every((p) => p.official) ? 1 : 0;
   // Opnieuw samenvatten als er duidelijk meer bronmateriaal is.
   const again = s.ai_status === 'klaar' && s.ai_tries < 4 && (pubs.length >= Math.max(s.ai_pubs * 2, s.ai_pubs + 2) || (s.basis === 'kop' && pubs.some((p) => p.excerpt.length > 80)));
@@ -246,6 +246,7 @@ export function mergeStories(c: Ctx, a: number, b: number): void {
     c.all('INSERT OR IGNORE INTO story_tags SELECT ?, tag FROM story_tags WHERE story_id=?', a, b);
     c.all('INSERT OR IGNORE INTO story_models SELECT ?, model FROM story_models WHERE story_id=?', a, b);
     c.all('INSERT OR IGNORE INTO feedback SELECT ?, type, at FROM feedback WHERE story_id=?', a, b);
+    c.all('INSERT OR IGNORE INTO team_votes SELECT ?, guest, v, at FROM team_votes WHERE story_id=?', a, b);
     c.all('UPDATE OR IGNORE interactions SET story_id=? WHERE story_id=?', a, b);
     c.all('UPDATE stories SET parent_id=? WHERE parent_id=? AND id<>?', a, b, a);
     c.all('UPDATE stories SET parent_id=NULL WHERE id=? AND parent_id=?', a, b);

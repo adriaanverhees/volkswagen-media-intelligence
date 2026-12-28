@@ -4,11 +4,11 @@ import { cosine } from './cluster.ts';
 export const SIGNAL: Record<string, number> = { open: 1, click: 2, filter: 1, seen: -0.04, relevant: 4, meer: 6, opslaan: 5, belangrijk: 4, minder: -6, nietrelevant: -5 };
 const HALF_LIFE = 45 * 864e5;
 export const decay = (at: number, now: number) => Math.pow(0.5, Math.max(0, now - at) / HALF_LIFE);
-export interface Signal { type: string; at: number; keys: string[] } // keys: 'cat:ev', 'model:golf', 'src:autoweek.nl'
+export interface Signal { type: string; at: number; keys: string[]; w?: number } // w: eigen gewicht; keys: 'cat:ev', 'model:golf', 'src:autoweek.nl'
 /** Geleerde verschuiving per onderwerp, begrensd op ±30 punten zodat één klik nooit doorslaat. */
 export function learn(signals: Signal[], now: number): Map<string, number> {
   const sum = new Map<string, number>();
-  for (const s of signals) for (const k of new Set(s.keys)) sum.set(k, (sum.get(k) ?? 0) + (SIGNAL[s.type] ?? 0) * decay(s.at, now));
+  for (const s of signals) for (const k of new Set(s.keys)) sum.set(k, (sum.get(k) ?? 0) + (s.w ?? SIGNAL[s.type] ?? 0) * decay(s.at, now));
   return new Map([...sum].map(([k, v]) => [k, Math.round(30 * Math.tanh(v / 14) * 10) / 10]));
 }
 export interface Candidate { id: number; category: string; tags: string[]; models: string[]; domains: string[]; importance: number; quality: number; at: number; vec: Int8Array | null; commercial: boolean }

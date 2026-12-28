@@ -8,7 +8,7 @@ const memo = new Map<string, { body: string; t: number }>();
 const LIMIT = 150; // verzoeken per minuut per bezoeker (per Cloudflare-server)
 const HEAD = { 'Content-Type': 'application/json; charset=utf-8', 'X-Robots-Tag': 'noindex, nofollow, noarchive', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' };
 const hub = (env: Env) => env.HUB.get(env.HUB.idFromName('main'), { locationHint: 'weur' });
-const PRIVATE = /^\/api\/(admin\/|login$|logout$|me$|visit$)/;
+const PRIVATE = /^\/api\/(admin\/|login$|logout$|me$|visit$|enter$|votes$|vote$|team$)/;
 
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
@@ -26,6 +26,8 @@ export default {
     try {
       const r = await hub(env).fetch(req);
       if (!pub || r.status !== 200) return r;
+      // Achter een toegangscode mag niets in een gedeelde tussenopslag komen.
+      if (r.headers.get('X-VMI-Private')) { memo.clear(); return r; }
       const body = await r.text();
       if (memo.size > 200) memo.clear();
       memo.set(key, { body, t: now });

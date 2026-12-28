@@ -62,9 +62,13 @@ CREATE TABLE robots (host TEXT PRIMARY KEY, body TEXT NOT NULL, at INTEGER NOT N
 `,
 'ALTER TABLE stories ADD COLUMN ai_model TEXT',
 // Versie 3: taal van gevonden berichten vaststellen uit de tekst (zie fixLang)
-'CREATE INDEX pubs_via ON publications(via)'];
+'CREATE INDEX pubs_via ON publications(via)',
+// Versie 4: gedeelde toegangscode en stemmen van collega's
+`CREATE TABLE guests (hash TEXT PRIMARY KEY, code TEXT NOT NULL, at INTEGER NOT NULL);
+CREATE TABLE team_votes (story_id INTEGER NOT NULL, guest TEXT NOT NULL, v INTEGER NOT NULL CHECK (v IN (-1,1)), at INTEGER NOT NULL, PRIMARY KEY (story_id, guest));`];
 
 export const DEFAULTS: Record<string, string> = {
+  access_code: '',
   interval_min: '60', default_view: 'week', personalisation: '1', read_articles: '1', ai_daily_neurons: '9000',
   ai_model: '@cf/google/gemma-4-26b-a4b-it', ai_fallback: '@cf/meta/llama-3.1-8b-instruct-fp8-fast', embed_model: '@cf/baai/bge-m3',
   cluster_bias: '0', w_interest: '35', w_similar: '20', w_importance: '20', w_recency: '15', w_quality: '10', explore_every: '5', backfill_weeks: '8',

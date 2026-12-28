@@ -10,7 +10,7 @@ export const when = (ms) => F.dt.format(ms), date = (ms) => F.d.format(ms), cap 
 export const add = (d, n) => new Date(D(d).getTime() + n * 864e5).toISOString().slice(0, 10), mon = (d) => add(d, -((D(d).getUTCDay() + 6) % 7));
 export const week = (d) => { const t = add(mon(d), 3), y = t.slice(0, 4); return `${y}-W${String(1 + Math.round((D(mon(d)) - D(mon(y + '-01-04'))) / 6048e5)).padStart(2, '0')}`; };
 const weekMon = (w) => add(mon(w.slice(0, 4) + '-01-04'), (Number(w.slice(6)) - 1) * 7), wk = (w) => `Week ${Number(w.slice(6))}`;
-export const S = { status: null, admin: false, feedback: {}, filters: {}, land: '', sort: 'datum', stories: new Map(), day: '', view: 'week' };
+export const S = { status: null, admin: false, feedback: {}, votes: { can: false, counts: {}, mine: {} }, filters: {}, land: '', sort: 'datum', stories: new Map(), day: '', view: 'week' };
 export const SENT = { positief: 'Positief', neutraal: 'Neutraal', negatief: 'Negatief', gemengd: 'Gemengd', onvoldoende: 'Onvoldoende informatie' };
 const BASIS = { artikel: 'Samengevat op basis van het vrij toegankelijke artikel.', rss: 'Samengevat op basis van de korte omschrijving van de uitgever, niet het hele artikel.', zoek: 'Samengevat op basis van een fragment uit zoekresultaten, niet het hele artikel.', kop: 'Alleen de kop was beschikbaar. Lees de originele bron voor de inhoud.' };
 const ASP = { comfort: 'Rijcomfort', weggedrag: 'Weggedrag', prestaties: 'Prestaties', interieur: 'Interieurkwaliteit', praktisch: 'Praktisch gebruik', infotainment: 'Infotainment', software: 'Software', rijhulp: 'Rijhulpsystemen', verbruik: 'Verbruik', actieradius: 'Actieradius', laden: 'Laden', prijs: 'Prijs-kwaliteit', concurrenten: 'Vergeleken met concurrenten' };
@@ -20,7 +20,7 @@ const CHEV = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"
 export async function api(p, body) {
   const r = await fetch('/api/' + p, body ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-VMI': '1' }, body: JSON.stringify(body) } : {});
   const j = await r.json().catch(() => ({ error: 'Geen geldig antwoord van de server' }));
-  if (!r.ok) { if (r.status === 401 && p !== 'login' && S.admin) { S.admin = false; menu(); location.hash = '#/login'; } throw new Error(j.error || 'Er ging iets mis'); }
+  if (!r.ok) { if (r.status === 401 && !['login', 'enter'].includes(p)) { if (S.private) { location.reload(); } else if (S.admin) { S.admin = false; menu(); location.hash = '#/login'; } } throw new Error(j.error || 'Er ging iets mis'); }
   return j;
 }
 let tt; export const toast = (m) => { $('#toast').textContent = m; clearTimeout(tt); tt = setTimeout(() => ($('#toast').textContent = ''), 4500); };
@@ -41,7 +41,13 @@ function detail(s) {
   <div class="chips">${s.models.map((m) => `<a href="#/model/${esc(m)}">${esc(modName(m))}</a>`).join('')}${s.tags.filter((t) => t !== s.category).map((t) => `<span>${esc(catName(t))}</span>`).join('')}</div>
   <div><h3>${s.publications.length > 1 ? `Originele bronnen (${s.publications.length})` : 'Originele bron'}</h3><ul class="pubs">${s.publications.map((p) => `<li><span>${esc(p.publisher)}${p.official ? ' <span class="small">officieel</span>' : ''}</span><a href="${link(p.url)}" target="_blank" rel="noopener noreferrer" data-src="${esc(p.domain)}" lang="${esc(p.lang)}">${esc(p.title)}</a><span class="small">${p.date_known ? esc(date(p.published_at)) : 'datum onbekend'}${S.admin && s.publications.length > 1 ? ` <button class="btn small" data-split="${p.id}">Splitsen</button>` : ''}</span></li>`).join('')}</ul></div>
   <p class="small">${s.parent_id ? `Dit is een nieuwe ontwikkeling in een eerder verhaal. <a href="#/verhaal/${s.parent_id}">Bekijk het eerdere bericht</a>. ` : ''}${s.last_at - s.first_at > 36e5 ? `Laatste publicatie: ${esc(when(s.last_at))}. ` : ''}${done ? BASIS[s.basis] || '' : ''} ${esc(s.note)}${done ? ` Sentiment (AI-inschatting${s.official ? ', officiële communicatie van Volkswagen' : ''}): ${SENT[s.sentiment].toLowerCase()}${s.sentiment_why ? '. ' + esc(s.sentiment_why) : ''}` : ''}</p>
-  ${S.admin ? `<div class="fb">${Object.entries(FB).map(([k, v]) => `<button class="btn small ${fb.includes(k) ? 'on' : ''}" aria-pressed="${fb.includes(k)}" data-fb="${k}">${v}</button>`).join('')}<button class="btn small" data-hide>Verbergen</button><button class="btn small" data-redo>Opnieuw samenvatten</button></div>` : ''}`;
+  ${voteBar(s.id)}
+  ${S.admin ? `<div class="fb"><span class="small lab">Alleen voor jou</span>${Object.entries(FB).map(([k, v]) => `<button class="btn small ${fb.includes(k) ? 'on' : ''}" aria-pressed="${fb.includes(k)}" data-fb="${k}">${v}</button>`).join('')}<button class="btn small" data-hide>Verbergen</button><button class="btn small" data-redo>Opnieuw samenvatten</button></div>` : ''}`;
+}
+function voteBar(id) {
+  const [u, d] = S.votes.counts[id] || [0, 0], me = S.votes.mine[id] || 0;
+  if (!S.votes.can) return u + d ? `<p class="small">${u} vinden dit interessant, ${d} niet</p>` : '';
+  return `<div class="fb vote"><span class="small lab">Voor het team</span><button class="btn small ${me === 1 ? 'on' : ''}" aria-pressed="${me === 1}" data-vote="1">Interessant${u ? ` (${u})` : ''}</button><button class="btn small ${me === -1 ? 'on' : ''}" aria-pressed="${me === -1}" data-vote="-1">Niet interessant${d ? ` (${d})` : ''}</button></div>`;
 }
 function toggle(art, open) {
   const b = $('.row', art), d = $('.body', art), on = open ?? b.getAttribute('aria-expanded') !== 'true', s = S.stories.get(+art.dataset.id);
@@ -58,8 +64,8 @@ const seen = new IntersectionObserver((l) => l.forEach((e) => { const el = e.tar
 export const watch = (root = document) => S.admin && $$('.story:not([data-w])', root).forEach((a) => { a.dataset.w = 1; seen.observe($('.row', a).parentElement); });
 
 // ---------- Onderdelen ----------
-const SECT = [['', 'Overzicht'], ['reviews', 'Rijtesten & Reviews'], ['modellen', 'Modellen'], ['rapporten', 'Weekrapporten'], ['archief', 'Nieuwsarchief'], ['analytics', 'Analytics']];
-const ADM = [['foryou', 'Voor jou'], ['favorieten', 'Favorieten'], ['interesses', 'Mijn interesses'], ['bronnen', 'Nieuwsbronnen'], ['zoektermen', 'Zoektermen'], ['duplicaten', 'Duplicatenbeheer'], ['systeem', 'Systeemstatus'], ['bezoeken', 'Bezoekcijfers'], ['limieten', 'Gebruikslimieten'], ['instellingen', 'Instellingen']];
+const SECT = [['', 'Overzicht'], ['aanbevolen', 'Aanbevolen'], ['reviews', 'Rijtesten & Reviews'], ['modellen', 'Modellen'], ['rapporten', 'Weekrapporten'], ['archief', 'Nieuwsarchief'], ['analytics', 'Analytics']];
+const ADM = [['foryou', 'Voor jou'], ['favorieten', 'Favorieten'], ['interesses', 'Mijn interesses'], ['bronnen', 'Nieuwsbronnen'], ['zoektermen', 'Zoektermen'], ['duplicaten', 'Duplicatenbeheer'], ['systeem', 'Systeemstatus'], ['toegang', 'Toegang en team'], ['bezoeken', 'Bezoekcijfers'], ['limieten', 'Gebruikslimieten'], ['instellingen', 'Instellingen']];
 export function menu() {
   const h = location.hash.replace(/^#\//, ''), cur = (k, a) => (a ? h === 'beheer/' + k : k ? h.startsWith(k) || (k === 'modellen' && h.startsWith('model/')) : !h || /^(dag|week|alles)/.test(h)) ? ' aria-current="page"' : '';
   $('#nav').innerHTML = SECT.map(([k, n]) => `<a href="#/${k}"${cur(k)}>${esc(n)}</a>`).join('') + (S.admin ? `<h3>Beheer</h3>${ADM.map(([k, n]) => `<a href="#/beheer/${k}"${cur(k, 1)}>${n}</a>`).join('')}<button id="logout">Uitloggen</button>` : `<h3>Beheer</h3><a href="#/login"${cur('login')}>Inloggen</a>`);
@@ -211,9 +217,20 @@ async function pageAnalytics(m) {
   <section><h2>Actiefste nieuwsbronnen</h2><p class="small">Aantal publicaties</p>${bars(r.sources)}</section><div><section><h2>Sentiment</h2><p class="small">AI-inschatting van onafhankelijke berichten</p>${bars(r.sentiment, (k) => SENT[k])}</section><section><h2>Nederlands en internationaal</h2><p class="small">Aantal publicaties</p>${bars(r.regions, (k) => (k === 'NL' ? 'Nederland' : 'Internationaal'))}</section></div></div>
   <section><h2>Vergelijking per week</h2><div class="scroll"><table><tr><th>Week</th><th class="n">Verhalen</th><th class="n">Publicaties</th><th class="n">Onafhankelijke rijtesten</th></tr>${[...w].reverse().map(([k, x]) => `<tr><td><a href="#/week/${k}">${wk(k)}, ${k.slice(0, 4)}</a></td><td class="n">${x.s}</td><td class="n">${x.p}</td><td class="n">${x.r}</td></tr>`).join('')}</table></div></section>`;
 }
+async function pageTeam(m) {
+  const r = await api('team'); remember(r.stories);
+  m.innerHTML = `<div class="head"><h1>Aanbevolen</h1><span class="meta">${r.votes ? `Op basis van ${num(r.votes)} ${r.votes === 1 ? 'keuze' : 'keuzes'} van ${num(r.voters)} ${r.voters === 1 ? 'lezer' : 'lezers'}` : 'Samen bepalen wat interessant is'}</span></div>
+  ${r.stories.length ? `<div class="list">${r.stories.map((s) => row(s, { date: 1, pick: s.pick === 'ontdekking' ? 'Ontdekking' : s.pick === 'belangrijk' ? 'Belangrijk' : '' })).join('')}</div>` : `<p class="empty">Er zijn nog geen keuzes gemaakt. ${S.votes.can ? 'Klap een bericht uit en kies “Interessant” of “Niet interessant”. Daarna verschijnt hier nieuws dat daarbij past.' : 'Zodra lezers met de toegangscode aangeven wat ze interessant vinden, verschijnt hier nieuws dat daarbij past.'}</p>`}`;
+}
+function gate() {
+  document.body.classList.add('locked');
+  const pre = /^#\/toegang\/([a-z0-9-]+)$/i.exec(location.hash)?.[1] || '';
+  $('#main').innerHTML = `<div class="gate"><h1>Deze site is besloten</h1><p>Vul de toegangscode in die je hebt gekregen. Dat hoeft maar één keer op dit apparaat.</p><form class="form" id="enter" method="post"><label>Toegangscode<input name="code" autocomplete="off" autocapitalize="none" spellcheck="false" required maxlength="60" value="${esc(pre)}"></label><p class="err" role="alert"></p><div><button class="btn primary">Naar het nieuws</button></div></form><p class="small">Er wordt één noodzakelijk cookie geplaatst om de code te onthouden. Je keuzes worden zonder naam bewaard.</p><details><summary>Ik ben de beheerder</summary><form class="form" id="adm" method="post"><label>Wachtwoord<input type="password" name="password" autocomplete="current-password" required></label><p class="err" role="alert"></p><div><button class="btn">Inloggen</button></div></form></details></div>`;
+  for (const [f, p, k] of [['#enter', 'enter', 'code'], ['#adm', 'login', 'password']]) $(f).onsubmit = async (e) => { e.preventDefault(); try { await api(p, { [k]: e.target[k].value }); if (location.hash.startsWith('#/toegang')) history.replaceState(null, '', '/'); location.reload(); } catch (x) { $('.err', e.target).textContent = x.message; } };
+}
 function pageLogin(m) {
   m.innerHTML = `<div class="head"><h1>Inloggen voor beheer</h1></div><p class="empty">Alleen voor de beheerder. Het nieuws is voor iedereen zonder account te lezen.</p><form class="form" id="login" method="post"><label>Wachtwoord<input type="password" name="password" autocomplete="current-password" required></label><p class="err" id="loginerr" role="alert"></p><div><button class="btn primary">Inloggen</button></div></form>`;
-  $('#login', m).onsubmit = async (e) => { e.preventDefault(); try { await api('login', { password: e.target.password.value }); S.admin = true; S.feedback = (await api('admin/feedback')).feedback; location.hash = '#/beheer/foryou'; } catch (x) { $('#loginerr').textContent = x.message; } };
+  $('#login', m).onsubmit = async (e) => { e.preventDefault(); try { await api('login', { password: e.target.password.value }); S.admin = true; S.feedback = (await api('admin/feedback')).feedback; S.votes = await api('votes'); location.hash = '#/beheer/foryou'; } catch (x) { $('#loginerr').textContent = x.message; } };
 }
 
 // ---------- Navigatie ----------
@@ -226,7 +243,7 @@ export async function route(keep) {
   if (p !== 'zoek') $('#search input').value = '';
   const old = $('#main'); if (!keep) { old.style.opacity = 0.5; }
   try {
-    const run = { dag: () => pageDay(m, S.day), week: () => pageWeek(m, isW ? a : week(S.day)), alles: () => pageAll(m, isD ? a : ''), zoek: () => pageSearch(m, a || ''), reviews: () => pageReviews(m), modellen: () => pageModels(m), model: () => pageModel(m, a), rapporten: () => pageReports(m), archief: () => pageArchive(m), analytics: () => pageAnalytics(m), login: () => pageLogin(m),
+    const run = { dag: () => pageDay(m, S.day), week: () => pageWeek(m, isW ? a : week(S.day)), alles: () => pageAll(m, isD ? a : ''), zoek: () => pageSearch(m, a || ''), aanbevolen: () => pageTeam(m), reviews: () => pageReviews(m), modellen: () => pageModels(m), model: () => pageModel(m, a), rapporten: () => pageReports(m), archief: () => pageArchive(m), analytics: () => pageAnalytics(m), login: () => pageLogin(m),
       verhaal: async () => { const { story } = await api('story?id=' + Number(a)); remember([story]); m.innerHTML = `<div class="head"><h1>Bericht van ${esc(date(story.first_at))}</h1></div><div class="list">${row(story, { date: 1 })}</div>`; toggle($('.story', m), true); },
       beheer: async () => { if (!S.admin) return pageLogin(m); await (await import('/admin.js')).page(m, a); } }[view];
     // De lijst laadt bij terwijl hij al op het scherm staat.
@@ -243,7 +260,7 @@ function count(page) {
 }
 const scrolled = () => { const v = S.view; $('#totop').hidden = !(['dag', 'week', 'alles'].includes(v) && (scrollY > 1400 || (v !== 'week' && S.day !== S.status?.today))); };
 addEventListener('scroll', scrolled, { passive: true });
-addEventListener('hashchange', () => { flush(); route(); });
+addEventListener('hashchange', () => { if (!S.status) return; flush(); route(); });
 
 document.addEventListener('click', async (e) => {
   const t = e.target.closest('button,a'); if (!t) return; const art = t.closest('.story');
@@ -258,7 +275,12 @@ document.addEventListener('click', async (e) => {
   if ('retry' in t.dataset) return route();
   if (t.id === 'menu') { const o = $('#nav').classList.toggle('open'); t.setAttribute('aria-expanded', o); return; }
   if (t.id === 'totop') { const v = S.view; const h = v === 'alles' ? '#/alles' : v === 'dag' ? '#/dag/' + S.status.today : '#/week/' + week(S.status.today); if (location.hash === h || (v === 'week' && week(S.day) === week(S.status.today))) scrollTo({ top: 0 }); else location.hash = h; return; }
-  if (t.id === 'logout') { flush(); await api('logout', {}).catch(() => {}); S.admin = false; S.feedback = {}; location.hash = '#/'; return route(); }
+  if (t.id === 'logout') { flush(); await api('logout', {}).catch(() => {}); S.admin = false; S.feedback = {}; if (S.private) return location.reload(); S.votes = await api('votes'); location.hash = '#/'; return route(); }
+  if (t.dataset.vote && art) {
+    const id = +art.dataset.id, v = +t.dataset.vote, now = S.votes.mine[id] === v ? 0 : v;
+    try { const r = await api('vote', { id, v: now }); S.votes.mine[id] = r.v; S.votes.counts[id] = [r.up, r.down]; $$('.story').filter((x) => +x.dataset.id === id && $('.vote', x)).forEach((x) => ($('.vote', x).outerHTML = voteBar(id))); toast(now ? 'Dank je, de site leert hiervan' : 'Je keuze is verwijderd'); } catch (x) { toast(x.message); }
+    return;
+  }
   if (!art || !S.admin) return; const id = +art.dataset.id, d = $('.body', art);
   try {
     if (t.dataset.fb) { const on = !(S.feedback[id] || []).includes(t.dataset.fb); S.feedback[id] = (await api('admin/feedback', { id, type: t.dataset.fb, on })).feedback; $$('.story').filter((x) => +x.dataset.id === id && $('.body', x).innerHTML).forEach((x) => ($('.body', x).innerHTML = detail(S.stories.get(id)))); toast(on ? 'Opgeslagen. Dit telt mee voor “Voor jou”.' : 'Feedback verwijderd'); }
@@ -280,7 +302,7 @@ addEventListener('submit', (e) => e.preventDefault());
 $('#search').addEventListener('submit', (e) => { e.preventDefault(); const q = e.target.q.value.trim(); location.hash = q ? '#/zoek/' + encodeURIComponent(q) : '#/'; });
 
 (async () => {
-  try { const [s, me] = await Promise.all([api('status'), api('me')]); S.status = s; S.admin = me.admin; if (S.admin) S.feedback = (await api('admin/feedback')).feedback; await route(); }
+  try { const me = await api('me'); S.private = me.private; if (me.private && !me.guest && !me.admin) return gate(); if (location.hash.startsWith('#/toegang')) history.replaceState(null, '', '/'); const [s, v] = await Promise.all([api('status'), api('votes')]); S.status = s; S.votes = v; S.admin = me.admin; if (S.admin) S.feedback = (await api('admin/feedback')).feedback; await route(); }
   catch (e) { $('#main').innerHTML = `<p class="empty err">${esc(e.message)}</p>`; return; }
   setInterval(async () => { if (document.hidden) return; try { const o = S.status, n = await api('status'); S.status = n; header(S.day); if ((!o.stories && n.stories) || n.today !== o.today) route(true); else if (n.stories > o.stories && scrollY < 200 && !$('.row[aria-expanded=true]') && ['dag', 'week', 'alles'].includes(S.view)) route(true); } catch { /* volgende keer */ } }, 90000);
 })();

@@ -18,7 +18,12 @@ export async function handle(c: NewsHub, req: Request): Promise<Response> {
   try {
     c.use('requests', 1);
     if (p === 'login') return await login(c, req);
-    if (p === 'me') return json({ admin: await isAdmin(c, req), configured: c.password.length >= 12 });
+    const locked = isPrivate(c);
+    if (p === 'enter') return await enter(c, req, u);
+    if (p === 'me') { const g = await guestOf(c, req); return json({ admin: await isAdmin(c, req), configured: c.password.length >= 12, private: locked, guest: !!g }); }
+    // Op slot: alles wat hierna komt is alleen voor de beheerder en mensen met de toegangscode.
+    if (locked && !p.startsWith('admin/') && p !== 'logout' && !(await guestOf(c, req)) && !(await isAdmin(c, req))) throw new Bad('Vul eerst de toegangscode in', 401);
+    if (p === 'votes' || p === 'vote') return await votes(c, req, u, p);
     if (p === 'visit') return await visit(c, req, u);
     if (p.startsWith('admin/') || p === 'logout') {
       if (!(await isAdmin(c, req))) throw new Bad('Niet ingelogd', 401);
@@ -28,10 +33,11 @@ export async function handle(c: NewsHub, req: Request): Promise<Response> {
     }
     if (req.method !== 'GET') throw new Bad('Alleen lezen', 405);
     const key = u.pathname + u.search, hit = c.cache.get(key), now = Date.now();
-    if (hit && hit.v === c.version && now - hit.t < 300000) return json(hit.body);
+    const extra: Record<string, string> = locked ? { 'X-VMI-Private': '1' } : {};
+    if (hit && hit.v === c.version && now - hit.t < 300000) return json(hit.body, 200, extra);
     const body = JSON.stringify(open(c, u.searchParams, p));
     c.cache.set(key, { v: c.version, t: now, body });
-    return json(body);
+    return json(body, 200, extra);
   } catch (e) {
     if (e instanceof Bad) return json({ error: e.message }, e.status);
     c.error('api ' + p.slice(0, 40), e);
@@ -74,6 +80,73 @@ async function login(c: NewsHub, req: Request): Promise<Response> {
   c.all('INSERT INTO sessions VALUES (?,?)', await sha(t + c.password), now + 30 * DAY);
   return json({ ok: true }, 200, { 'Set-Cookie': cook(t, 30 * 86400) });
 }
+
+// ---------- Gedeelde toegangscode en stemmen ----------
+const codeOf = (c: NewsHub) => c.get('access_code');
+const isPrivate = (c: NewsHub) => codeOf(c).length > 0;
+const plainCode = (x: unknown) => String(x ?? '').trim().toLowerCase().replace(/\s+/g, '');
+/** Anoniem kenmerk van een browser met geldige code. Een nieuwe code maakt alle oude kenmerken ongeldig. */
+async function guestOf(c: NewsHub, r: Request): Promise<string | null> {
+  const t = /(?:^|;\s*)vmig=([a-f0-9]{64})/.exec(r.headers.get('Cookie') || '')?.[1];
+  if (!t || !codeOf(c)) return null;
+  const h = await sha('gast' + t);
+  return c.one('SELECT 1 x FROM guests WHERE hash=? AND code=?', h, (await sha('code' + codeOf(c))).slice(0, 32)) ? h.slice(0, 24) : null;
+}
+async function enter(c: NewsHub, req: Request, u: URL): Promise<Response> {
+  if (req.method !== 'POST') throw new Bad('Alleen POST', 405);
+  sameOrigin(req, u);
+  if (!isPrivate(c)) throw new Bad('Er is geen toegangscode ingesteld', 400);
+  const now = Date.now(), ip = (await sha('code-ip' + (req.headers.get('CF-Connecting-IP') || ''))).slice(0, 16);
+  c.all('DELETE FROM login_fails WHERE at<?', now - 15 * 60000);
+  if (c.one('SELECT COUNT(*) n FROM login_fails WHERE ip=?', ip)!.n >= 15) throw new Bad('Te veel pogingen. Wacht een kwartier.', 429);
+  const [a, b] = await Promise.all([sha('c' + plainCode((await body(req)).code)), sha('c' + codeOf(c))]);
+  if (a !== b) { c.all('INSERT INTO login_fails VALUES (?,?)', ip, now); throw new Bad('Deze code klopt niet', 401); }
+  const t = [...crypto.getRandomValues(new Uint8Array(32))].map((x) => x.toString(16).padStart(2, '0')).join('');
+  c.all('DELETE FROM guests WHERE at<?', now - 365 * DAY);
+  c.all('INSERT INTO guests VALUES (?,?,?)', await sha('gast' + t), (await sha('code' + codeOf(c))).slice(0, 32), now);
+  return json({ ok: true }, 200, { 'Set-Cookie': `vmig=${t}; Path=/api; HttpOnly; Secure; SameSite=Strict; Max-Age=${365 * 86400}` });
+}
+async function votes(c: NewsHub, req: Request, u: URL, p: string): Promise<Response> {
+  const me = (await guestOf(c, req)) ?? ((await isAdmin(c, req)) ? 'beheerder' : null);
+  if (p === 'vote') {
+    if (req.method !== 'POST') throw new Bad('Alleen POST', 405);
+    sameOrigin(req, u);
+    if (!me) throw new Bad('Stemmen kan alleen met de toegangscode', 401);
+    const b = await body(req), id = Number(b.id) || 0;
+    if (![1, -1, 0].includes(b.v) || !c.one('SELECT 1 x FROM stories WHERE id=? AND hidden=0', id)) throw new Bad('Ongeldige stem');
+    if (b.v === 0) c.all('DELETE FROM team_votes WHERE story_id=? AND guest=?', id, me);
+    else c.all('INSERT INTO team_votes VALUES (?,?,?,?) ON CONFLICT(story_id,guest) DO UPDATE SET v=excluded.v, at=excluded.at', id, me, b.v, Date.now());
+    for (const k of c.cache.keys()) if (k.startsWith('/api/team')) c.cache.delete(k);
+    const n = c.one('SELECT COALESCE(SUM(v=1),0) up, COALESCE(SUM(v=-1),0) down FROM team_votes WHERE story_id=?', id)!;
+    return json({ ok: true, v: b.v, up: n.up, down: n.down });
+  }
+  const counts: Record<number, [number, number]> = {}, mine: Record<number, number> = {};
+  for (const r of c.all('SELECT story_id s, SUM(v=1) up, SUM(v=-1) down FROM team_votes WHERE at>? GROUP BY story_id', Date.now() - 90 * DAY)) counts[r.s] = [r.up, r.down];
+  if (me) for (const r of c.all('SELECT story_id s, v FROM team_votes WHERE guest=? AND at>?', me, Date.now() - 90 * DAY)) mine[r.s] = r.v;
+  return json({ can: !!me, counts, mine });
+}
+/** Wat het hele team samen interessant vindt. Meer stemmers betekent niet dat het sneller doorslaat. */
+function teamProfile(c: NewsHub) {
+  const now = Date.now(), rows = c.all('SELECT story_id s, guest g, v, at FROM team_votes WHERE at>? ORDER BY at DESC LIMIT 5000', now - 365 * DAY);
+  const scale = Math.sqrt(Math.max(1, new Set(rows.map((r) => r.g)).size)), keys = new Map<number, string[]>();
+  const put = (l: Row[]) => { for (const x of l) { const a = keys.get(x.s); if (a) a.push(x.k); else keys.set(x.s, [x.k]); } };
+  const src = 'SELECT story_id FROM team_votes';
+  put(c.all(`SELECT id s, 'cat:'||category k FROM stories WHERE id IN (${src})`)); put(c.all(`SELECT story_id s, 'cat:'||tag k FROM story_tags WHERE story_id IN (${src})`)); put(c.all(`SELECT story_id s, 'model:'||model k FROM story_models WHERE story_id IN (${src})`));
+  const learned = learn(rows.map((r) => ({ type: 'stem', at: r.at, keys: keys.get(r.s) || [], w: (r.v * 4) / scale })), now), net = new Map<number, number>();
+  for (const r of rows) net.set(r.s, (net.get(r.s) || 0) + r.v * decay(r.at, now));
+  const top = [...net].filter(([, v]) => Math.abs(v) >= 0.4).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 80);
+  const vecs = new Map<number, any>(top.length ? c.all(`SELECT id,vec FROM stories WHERE id IN (${marks(top.length)})`, ...top.map((t) => t[0])).map((r) => [r.id, r.vec]) : []);
+  const taste: Taste[] = top.map(([id, v]) => ({ vec: vecs.get(id) ? new Int8Array(vecs.get(id)) : null, keys: keys.get(id) || [], weight: v * 4 }));
+  return { learned, taste, net, votes: rows.length, voters: new Set(rows.map((r) => r.g)).size };
+}
+function candidates(c: NewsHub, since: number): Candidate[] {
+  const comm = new Set(c.models().filter((m) => m.commercial).map((m) => m.id));
+  const rows = c.all('SELECT id,category,importance,quality,first_at,vec FROM stories WHERE hidden=0 AND first_at>? ORDER BY first_at DESC LIMIT 700', since);
+  const by = (sql: string) => { const m = new Map<number, string[]>(); for (const r of c.all(sql, since)) m.set(r.s, [...(m.get(r.s) || []), r.k]); return m; };
+  const tags = by('SELECT x.story_id s,x.tag k FROM stories t JOIN story_tags x ON x.story_id=t.id WHERE t.first_at>?'), mods = by('SELECT x.story_id s,x.model k FROM stories t JOIN story_models x ON x.story_id=t.id WHERE t.first_at>?'), doms = by('SELECT x.story_id s,x.domain k FROM stories t JOIN publications x ON x.story_id=t.id WHERE t.first_at>?');
+  return rows.map((r) => { const m = mods.get(r.id) || []; return { id: r.id, category: r.category, tags: tags.get(r.id) || [], models: m, domains: doms.get(r.id) || [], importance: r.importance, quality: r.quality, at: r.first_at, vec: r.vec ? new Int8Array(r.vec) : null, commercial: m.length > 0 && m.every((x) => comm.has(x)) }; });
+}
+const weights = (c: NewsHub) => ({ interest: c.num('w_interest'), similar: c.num('w_similar'), importance: c.num('w_importance'), recency: c.num('w_recency'), quality: c.num('w_quality') });
 
 // ---------- Anonieme bezoekteller: alleen aantallen per dag en onderdeel, niets over de bezoeker ----------
 const PAGES = ['dag', 'week', 'alles', 'zoek', 'reviews', 'modellen', 'model', 'rapporten', 'archief', 'analytics', 'verhaal'];
@@ -171,6 +244,13 @@ function open(c: NewsHub, q: URLSearchParams, p: string): any {
     const fin = new Map(c.all('SELECT week,final FROM reports').map((r) => [r.week, r.final]));
     return { first, startedDay: localDay(c.num('started_at')), weeks: [...by.values()].map((x) => ({ ...x, final: !!fin.get(x.week), ongoing: x.week === isoWeek(today) })).sort((a, b) => (a.week < b.week ? 1 : -1)) };
   }
+  if (p === 'team') {
+    const now = Date.now(), t = teamProfile(c);
+    if (!t.votes) return { votes: 0, voters: 0, stories: [] };
+    const l = rank(candidates(c, now - 21 * DAY), new Map([['cat:bedrijfswagens', 50]]), t.learned, t.taste, weights(c), now, c.num('explore_every')).slice(0, 40);
+    const st = new Map(l.length ? hydrate(c, c.all(`SELECT ${COLS} FROM stories WHERE id IN (${marks(l.length)})`, ...l.map((x) => x.id))).map((x) => [x.id, x]) : []);
+    return { votes: t.votes, voters: t.voters, stories: l.map((x) => ({ ...st.get(x.id), pick: x.why })) };
+  }
   if (p === 'models') return { models: c.all('SELECT m.id,m.name,m.commercial,COUNT(s.id) stories,COALESCE(SUM(s.independent_review),0) reviews,MAX(s.day) latest FROM models m LEFT JOIN story_models x ON x.model=m.id LEFT JOIN stories s ON s.id=x.story_id AND s.hidden=0 WHERE m.active=1 GROUP BY m.id ORDER BY m.sort') };
   if (p === 'model') {
     const m = c.models().find((x) => x.id === q.get('id'));
@@ -223,13 +303,9 @@ async function admin(c: NewsHub, req: Request, u: URL, p: string): Promise<Respo
   const q = u.searchParams, now = Date.now();
   if (req.method === 'GET') {
     if (p === 'foryou') {
-      const { prefs, learned, taste } = profile(c), comm = new Set(c.models().filter((m) => m.commercial).map((m) => m.id));
-      const rows = c.all('SELECT id,category,importance,quality,first_at,vec FROM stories WHERE hidden=0 AND first_at>? ORDER BY first_at DESC LIMIT 700', now - 21 * DAY);
-      const by = (sql: string) => { const m = new Map<number, string[]>(); for (const r of c.all(sql, now - 21 * DAY)) m.set(r.s, [...(m.get(r.s) || []), r.k]); return m; };
-      const tags = by('SELECT x.story_id s,x.tag k FROM stories t JOIN story_tags x ON x.story_id=t.id WHERE t.first_at>?'), mods = by('SELECT x.story_id s,x.model k FROM stories t JOIN story_models x ON x.story_id=t.id WHERE t.first_at>?'), doms = by('SELECT x.story_id s,x.domain k FROM stories t JOIN publications x ON x.story_id=t.id WHERE t.first_at>?');
-      const cand: Candidate[] = rows.map((r) => { const m = mods.get(r.id) || []; return { id: r.id, category: r.category, tags: tags.get(r.id) || [], models: m, domains: doms.get(r.id) || [], importance: r.importance, quality: r.quality, at: r.first_at, vec: r.vec ? new Int8Array(r.vec) : null, commercial: m.length > 0 && m.every((x) => comm.has(x)) }; });
+      const { prefs, learned, taste } = profile(c), cand = candidates(c, now - 21 * DAY);
       const no = new Set(c.all("SELECT story_id FROM feedback WHERE type='nietrelevant'").map((r) => r.story_id));
-      const r = rank(cand.filter((x) => !no.has(x.id)), prefs, learned, taste, { interest: c.num('w_interest'), similar: c.num('w_similar'), importance: c.num('w_importance'), recency: c.num('w_recency'), quality: c.num('w_quality') }, now, c.num('explore_every')).slice(0, 60);
+      const r = rank(cand.filter((x) => !no.has(x.id)), prefs, learned, taste, weights(c), now, c.num('explore_every')).slice(0, 60);
       if (!r.length) return json({ stories: [], enabled: c.get('personalisation') === '1' });
       const st = new Map(hydrate(c, c.all(`SELECT ${COLS} FROM stories WHERE id IN (${marks(r.length)})`, ...r.map((x) => x.id))).map((s) => [s.id, s]));
       return json({ enabled: c.get('personalisation') === '1', stories: withFeedback(c, r.map((x) => ({ ...st.get(x.id), score: Math.round(x.score * 100), pick: x.why, parts: x.parts }))) });
@@ -254,13 +330,18 @@ async function admin(c: NewsHub, req: Request, u: URL, p: string): Promise<Respo
       return json({ pairs: pairs.sort((a, b) => b.score - a.score).slice(0, 40), hidden: c.all('SELECT id,title,title_src,hidden_why,day FROM stories WHERE hidden=1 ORDER BY first_at DESC LIMIT 100'), corrections: c.all('SELECT type,a,b,at FROM corrections ORDER BY id DESC LIMIT 20'), bias: c.num('cluster_bias') });
     }
     if (p === 'system') return json({ jobs: c.all('SELECT id,trigger,started,finished,status,total,found,added,dups,errors,json_array_length(queue) open FROM jobs ORDER BY id DESC LIMIT 25'), errors: c.all('SELECT at,scope,message FROM errors ORDER BY id DESC LIMIT 60'), queue: c.all('SELECT ai_status k, COUNT(*) n FROM stories WHERE hidden=0 GROUP BY ai_status'), lastUpdate: c.num('last_update'), gnewsPause: c.num('gnews_pause'), aiPause: c.num('ai_pause'), aiAvailable: !!c.ai });
+    if (p === 'access') {
+      const t = teamProfile(c), names = new Map<string, string>([...c.all('SELECT id,name FROM categories').map((x) => ['cat:' + x.id, x.name] as [string, string]), ...c.models().map((x) => ['model:' + x.id, x.name] as [string, string])]);
+      return json({ code: codeOf(c), entered: codeOf(c) ? c.one('SELECT COUNT(*) n FROM guests WHERE code=?', (await sha('code' + codeOf(c))).slice(0, 32))!.n : 0, votes: t.votes, voters: t.voters, learned: [...t.learned].filter(([k, v]) => names.has(k) && Math.abs(v) >= 0.5).map(([k, v]) => ({ name: names.get(k), v })).sort((a, b) => b.v - a.v),
+        top: c.all('SELECT s.id, s.title, SUM(v=1) up, SUM(v=-1) down FROM team_votes t JOIN stories s ON s.id=t.story_id GROUP BY s.id ORDER BY MAX(t.at) DESC LIMIT 25') });
+    }
     if (p === 'visits') return json({ today: c.today(), rows: c.all("SELECT day, substr(metric,8) page, value n FROM usage WHERE day>=? AND metric LIKE 'bezoek:%' ORDER BY day", addDays(c.today(), -83)) });
     if (p === 'usage') {
       const today = new Date().toISOString().slice(0, 10), t = Object.fromEntries(c.all('SELECT metric,value FROM usage WHERE day=?', today).map((r) => [r.metric, r.value]));
       return json({ cost: 0, today: t, history: c.all('SELECT day,metric,value FROM usage WHERE day>=? ORDER BY day', addDays(today, -30)), storage: c.size(), pending: c.one("SELECT COUNT(*) n FROM stories WHERE ai_status='pending' AND hidden=0")!.n, publications: c.one('SELECT COUNT(*) n FROM publications')!.n, stories: c.one('SELECT COUNT(*) n FROM stories')!.n,
         limits: { neurons: 10000, budget: c.num('ai_daily_neurons'), requests: 100000, rows_read: 5e6, rows_written: 1e5, storage: 1e9, active_ms: 13000 / 0.128 * 1000 } });
     }
-    if (p === 'settings') return json({ settings: Object.fromEntries(Object.keys(DEFAULTS).map((k) => [k, c.get(k)])), categories: c.all('SELECT * FROM categories ORDER BY sort') });
+    if (p === 'settings') return json({ settings: Object.fromEntries(Object.keys(DEFAULTS).filter((k) => k !== 'access_code').map((k) => [k, c.get(k)])), categories: c.all('SELECT * FROM categories ORDER BY sort') });
     if (p === 'export') {
       const after = Number(q.get('after')) || 0, rows = c.all(`SELECT ${COLS} FROM stories WHERE id>? ORDER BY id LIMIT 500`, after);
       return json({ stories: hydrate(c, rows), next: rows.length === 500 ? rows[499].id : null });
@@ -326,6 +407,14 @@ async function admin(c: NewsHub, req: Request, u: URL, p: string): Promise<Respo
       c.tx(() => { c.all('DELETE FROM interactions'); c.all("DELETE FROM feedback WHERE type NOT IN ('opslaan')"); c.all('DELETE FROM interest_log'); c.all("DELETE FROM prefs WHERE kind='model'"); });
       return json({ ok: true });
     }
+    case 'access': {
+      const code = plainCode(b.code);
+      if (code && !/^[a-z0-9-]{8,40}$/.test(code)) throw new Bad('Kies een code van 8 tot 40 letters, cijfers of streepjes');
+      c.set('access_code', code);
+      c.all('DELETE FROM guests'); // iedereen vult de nieuwe code één keer in
+      return ok({ code });
+    }
+    case 'teamreset': if (b.confirm !== true) throw new Bad('Bevestiging ontbreekt'); c.all('DELETE FROM team_votes'); return ok();
     case 'merge': {
       const other = Number(b.other) || 0, s = need(id), o = need(other);
       if (id === other) throw new Bad('Kies twee verschillende verhalen');

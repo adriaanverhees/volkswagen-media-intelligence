@@ -87,6 +87,23 @@ try {
     assert.equal((await post('visit', { page: '<script>' })).s, 400); assert.equal((await post('visit', { page: 'dag' }, { Origin: 'https://kwaad.example' })).s, 403); assert.equal((await get('visit')).s, 405); assert.equal((await get('admin/visits')).s, 401);
     jar = k; await post('visit', { page: 'week', first: true }); const v = Object.fromEntries((await get('admin/visits', true)).j.rows.map((x) => [x.page, x.n])); assert.deepEqual(v, { dag: 1, totaal: 1, week: 1 });
   });
+  await t('toegangscode: op slot, alleen met code of als beheerder, nieuwe code sluit oude uit', async () => {
+    const adm = jar; jar = ''; assert.equal((await post('vote', { id: rec[0].id, v: 1 })).s, 401); assert.equal((await get('stories')).s, 200);
+    assert.equal((await post('admin/access', { code: 'geheim-1234' })).s, 401); jar = adm; assert.equal((await post('admin/access', { code: 'kort' })).s, 400); assert.equal((await post('admin/access', { code: 'geheim-1234' })).s, 200);
+    await get('status', true); // beheerder vult de tussenopslag; die mag niet lekken
+    jar = ''; for (const p of ['stories', 'status', 'report', 'days?from=2026-12-21&to=2026-12-27', 'story?id=' + rec[0].id, 'team', 'votes', 'analytics', 'model?id=golf']) assert.equal((await get(p)).s, 401, p);
+    const pub = (await get('me')).j; assert.deepEqual([pub.private, pub.guest, pub.admin], [true, false, false]); assert.ok(!JSON.stringify(pub).includes('geheim'));
+    assert.equal((await post('enter', { code: 'fout-1234' })).s, 401); const gast = async (c) => (await post('enter', { code: c })).h.get('set-cookie').split(';')[0];
+    const g1 = await gast(' Geheim-1234 '), g2 = await gast('geheim-1234'); jar = g1; const a = await fetch(B + '/api/stories', { headers: { Cookie: g1 } }); assert.equal(a.status, 200); assert.equal(a.headers.get('cache-control'), 'no-store');
+    for (const p of ['admin/access', 'admin/interests', 'admin/visits']) assert.equal((await get(p, true)).s, 401, p); assert.equal((await post('admin/settings', { default_view: 'dag' })).s, 401);
+    // stemmen: één per browser, wijzigbaar, en de aanbevelingen leren ervan
+    const mk = all.find((s) => s.category === 'marketing'), test = all.filter((s) => s.category === 'rijtest');
+    await post('vote', { id: mk.id, v: 1 }); assert.equal((await post('vote', { id: mk.id, v: 1 })).j.up, 1); jar = g2; assert.equal((await post('vote', { id: mk.id, v: 1 })).j.up, 2); await post('vote', { id: test[0].id, v: -1 });
+    assert.equal((await post('vote', { id: mk.id, v: 5 })).s, 400); const tm = (await get('team', true)).j; assert.equal(tm.voters, 2); const pos = (id) => tm.stories.findIndex((s) => s.id === id); assert.ok(pos(mk.id) >= 0 && (pos(test[0].id) < 0 || pos(mk.id) < pos(test[0].id)));
+    jar = adm; const ac = (await get('admin/access', true)).j; assert.equal(ac.entered, 2); assert.ok(ac.learned.find((x) => /Marketing/.test(x.name)).v > 0 && ac.learned.find((x) => /Rijtesten/.test(x.name)).v < 0);
+    await post('admin/access', { code: 'nieuwe-code-1' }); assert.equal((await fetch(B + '/api/stories', { headers: { Cookie: g1 } })).status, 401); assert.equal((await get('stories', true)).s, 200);
+    await post('admin/access', { code: '' }); jar = ''; assert.equal((await get('stories')).s, 200); jar = adm;
+  });
   await t('noindex en beveiligingskoppen', async () => { const r = await fetch(B + '/'); assert.match(r.headers.get('x-robots-tag'), /noindex/); assert.match(r.headers.get('content-security-policy'), /default-src 'self'/); assert.match((await get('status')).h.get('x-robots-tag'), /noindex/); });
   await t('snelheidslimiet', async () => { const r = await Promise.all([...Array(170)].map(() => fetch(B + '/api/status').then((x) => x.status))); assert.ok(r.includes(429)); });
 } finally { console.log(`\n${ok} geslaagd, ${bad} mislukt`); if (bad) console.log(log.split('\n').filter((l) => !/ (GET|POST) /.test(l)).join('\n').slice(0, 5000)); if (!process.env.KEEP) try { process.kill(-w.pid); } catch {} process.exitCode = bad ? 1 : 0; if (process.env.KEEP) { w.unref(); w.stdout.destroy(); w.stderr.destroy(); } }
