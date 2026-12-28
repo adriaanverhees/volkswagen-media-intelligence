@@ -3,6 +3,7 @@ import { DEFAULTS, KNOWN, marks, type Row } from './db.ts';
 import { addDays, domainOf, isoWeek, localDay, localHour, mondayOf, norm, normUrl, numbers, overlap, plain, sha, tokens, weekStart } from './text.ts';
 import { categorise, findModels, importance, isOpinion, isSponsored, relevance, reviewKind, type Model } from './classify.ts';
 import { compare, quantise, type Item } from './cluster.ts';
+import { pubLang } from './region.ts';
 import { discoverFeed, extractArticle, FetchError, isFeed, queryUrl, readItems, robotsAllows, safeFetch, type RawItem } from './feeds.ts';
 import { chat, embed, overviewPrompt, parseJson, QuotaError, readAnalysis, reportPrompt, storyPrompt } from './ai.ts';
 
@@ -214,7 +215,7 @@ function store(c: Ctx, p: Pending, index: Entry[], now: number): boolean {
     index.push({ id: target, item: it });
   }
   const ins = c.all(`INSERT OR IGNORE INTO publications(story_id,url,url_norm,title,title_norm,excerpt,publisher,domain,lang,region,quality,official,published_at,date_known,found_at,source_id,content_hash,via) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`,
-    target, p.raw.url, p.urlNorm, p.raw.title, p.titleNorm, p.raw.excerpt.slice(0, 700), p.pub.name, p.domain, p.s.lang, p.pub.region, p.pub.quality, p.pub.official, p.at, p.dateKnown, now, p.s.id, p.hash, p.s.kind);
+    target, p.raw.url, p.urlNorm, p.raw.title, p.titleNorm, p.raw.excerpt.slice(0, 700), p.pub.name, p.domain, pubLang(p.s.kind, p.s.lang, p.raw.title, p.raw.excerpt), p.pub.region, p.pub.quality, p.pub.official, p.at, p.dateKnown, now, p.s.id, p.hash, p.s.kind);
   if (!ins.length) return false;
   c.all('UPDATE sources SET added=added+1 WHERE id=?', p.s.id);
   refresh(c, target);

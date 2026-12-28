@@ -7,7 +7,7 @@ import { parseFeed, cleanGoogle, cleanBing, parseGdelt, robotsAllows, extractArt
 import { readAnalysis, parseJson } from '../src/ai.ts';
 import { learn, rank, readInstruction, type Candidate } from '../src/recommend.ts';
 
-import { lands, LAND_SQL } from '../src/region.ts';
+import { lands, LAND_SQL, detectLang } from '../src/region.ts';
 import { DatabaseSync } from 'node:sqlite';
 
 const T = Date.UTC(2026, 11, 20, 9);
@@ -110,6 +110,13 @@ test('geschreven instructie zonder AI', () => {
 test('herkomst van bronnen: code en database geven hetzelfde antwoord', () => {
   assert.deepEqual(lands('autoweek.nl', 'nl'), ['nl', 'eu']); assert.deepEqual(lands('autobild.de', 'de'), ['de', 'eu']); assert.deepEqual(lands('autogids.be', 'nl'), ['eu']); assert.deepEqual(lands('autocar.co.uk', 'en'), ['eu']); assert.deepEqual(lands('caranddriver.com', 'en'), []); assert.deepEqual(lands('news38', 'de'), ['de', 'eu']);
   const db = new DatabaseSync(':memory:');
-  for (const d of ['autoweek.nl', 'driving-dutchman.com', 'autobild.de', 'electrive.com', 'topgear.com', 'autocar.co.uk', 'autogids.be', 'caranddriver.com', 'autocarindia.com', 'x.com.au', 'heise.at', 'news38', 'onbekend', 'moneycontrol.com', 'site.in', 'volkswagen-newsroom.com', 'a.b.fr']) for (const l of ['nl', 'de', 'en'])
+  for (const d of ['autoweek.nl', 'driving-dutchman.com', 'autobild.de', 'electrive.com', 'topgear.com', 'autocar.co.uk', 'autogids.be', 'caranddriver.com', 'autocarindia.com', 'x.com.au', 'heise.at', 'news38', 'onbekend', 'moneycontrol.com', 'site.in', 'volkswagen-newsroom.com', 'a.b.fr']) for (const l of ['nl', 'de', 'en', 'fr', 'it', 'es', 'und'])
     for (const k of ['nl', 'de', 'eu'] as const) assert.equal(!!db.prepare(`SELECT ${LAND_SQL[k]} v FROM (SELECT ? domain, ? lang) p`).get(d, l)!.v, lands(d, l).includes(k), `${d} ${l} ${k}`);
+});
+test('taal van een bericht, met echte koppen', () => {
+  const T: [string, string][] = [['Volkswagen : les salariés prêt à la grève', 'fr'], ['Stakingen op komst bij Volkswagen in nieuwe jaar', 'nl'], ["Brian kocht 'onze' VW ID Buzz, maar heeft hem weer verkocht", 'nl'], ['Volkswagen wil lonen twee jaar bevriezen en werknemers langer laten werken', 'nl'], ['Test Volkswagen ID Polo: geslaagd als gezinsauto', 'nl'],
+    ['VW hat beim ID.3 Neo kräftig nachgebessert – das macht sich im Test bemerkbar', 'de'], ['Volkswagen verteilt ein lang ersehntes Weihnachtsgeschenk', 'de'], ['Beliebtes VW-SUV gibt\'s jetzt für unter 15.000 Euro', 'de'], ['Mix aus VW und Volvo, aber günstig – China-Hybrid im Test', 'de'],
+    ['VW is already upgrading its ID.4 replacement, with more range and faster charging', 'en'], ['Volkswagen hits out at City watchdog over botched car finance scheme', 'en'], ['La Volkswagen Golf è la più venduta del mese', 'it'], ['Volkswagen prepara un nuevo coche para las familias', 'es']];
+  for (const [s, l] of T) { const d = detectLang(s); assert.ok(d === l || (d === 'und' && l === 'en'), `${s}: ${d}`); }
+  assert.deepEqual(lands('bfmtv.com', 'fr'), ['eu']); assert.deepEqual(lands('onbekend.com', 'und'), []);
 });

@@ -1,4 +1,5 @@
 // Databaseschema, migraties en startgegevens (SQLite in het Durable Object).
+import { pubLang } from './region.ts';
 import { CATEGORIES, MODELS } from './classify.ts';
 
 export type Sql = SqlStorage;
@@ -59,7 +60,9 @@ CREATE TABLE sessions (hash TEXT PRIMARY KEY, expires INTEGER NOT NULL);
 CREATE TABLE login_fails (ip TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE robots (host TEXT PRIMARY KEY, body TEXT NOT NULL, at INTEGER NOT NULL);
 `,
-'ALTER TABLE stories ADD COLUMN ai_model TEXT'];
+'ALTER TABLE stories ADD COLUMN ai_model TEXT',
+// Versie 3: taal van gevonden berichten vaststellen uit de tekst (zie fixLang)
+'CREATE INDEX pubs_via ON publications(via)'];
 
 export const DEFAULTS: Record<string, string> = {
   interval_min: '60', default_view: 'week', personalisation: '1', read_articles: '1', ai_daily_neurons: '9000',
@@ -122,8 +125,15 @@ export function migrate(sql: Sql, now: number): void {
     sql.exec('INSERT INTO migrations VALUES (?,?)', i + 1, now);
     if (i === 0) seed(sql, now);
     if (i === 1) second(sql);
+    if (i === 2) fixLang(sql);
   }
   for (const [k, val] of Object.entries(DEFAULTS)) sql.exec('INSERT OR IGNORE INTO settings VALUES (?,?)', k, val);
+}
+function fixLang(sql: Sql): void {
+  for (const p of all(sql, "SELECT id,title,excerpt,lang,via FROM publications WHERE via<>'rss'")) {
+    const l = pubLang(p.via, p.lang, p.title, p.excerpt);
+    if (l !== p.lang) sql.exec('UPDATE publications SET lang=? WHERE id=?', l, p.id);
+  }
 }
 /** Versie 2: bredere Bing-dekking (Google News weigert vaak cloudservers) en een schone start van de proefverzameling. */
 function second(sql: Sql): void {

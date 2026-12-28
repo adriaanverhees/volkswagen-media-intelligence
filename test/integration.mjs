@@ -51,6 +51,7 @@ try {
   await t('herkomst: Nederlands, Duits, Europees', async () => {
     const l = async (k) => (await get('stories?land=' + k)).j.stories; const de = await l('de'), nl = await l('nl'), eu = await l('eu');
     assert.ok(de.some((s) => s.id === rec[0].id) && nl.some((s) => s.id === rec[0].id)); assert.ok(de.every((s) => s.lands.includes('de')) && nl.every((s) => s.lands.includes('nl')) && eu.every((s) => s.lands.includes('eu')));
+    const fr = all.find((s) => /ouvriers/.test(s.title_src)); assert.deepEqual(fr.lands, ['eu']); assert.ok(!nl.some((s) => s.id === fr.id) && eu.some((s) => s.id === fr.id));
     assert.ok(de.length < nl.length); const d = rec[0].day, n = (await get(`days?from=${d}&to=${d}&land=de`)).j.days[d]; assert.equal(n, de.filter((s) => s.day === d).length); assert.equal((await get("stories?land=' OR 1=1")).s, 200);
   });
   await t('weekrapport: samenvatting, top 10, rubrieken en volledig nieuws', async () => { const r = (await get('report')).j; assert.ok(r.ongoing && r.exec.length > 50 && r.top.length && r.top.length <= 10); assert.equal(r.stats.stories, r.stories.length); assert.ok(r.top.every((i) => r.stories.some((s) => s.id === i))); });

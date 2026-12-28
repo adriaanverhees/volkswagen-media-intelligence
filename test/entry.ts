@@ -19,7 +19,7 @@ const mock = async (input: any): Promise<Response> => {
   if (u.hostname === 'news.google.com') {
     if (u.searchParams.get('q')!.includes('after:')) return new Response(g([]));
     const l = u.searchParams.get('hl')!;
-    return new Response(l === 'nl' ? g([['Volkswagen roept 94.000 ID.4 terug om accuprobleem', 'AutoWeek', 'www.autoweek.nl', 2], ['Verkoop Volkswagen stijgt in Nederland', 'Testkrant', 'testkrant.nl', 28]]) : l === 'de' ? g([['VW ruft 94.000 ID.4 wegen Batterieproblem zurück', 'Testblatt', 'testblatt.de', 1]]) : g([['Volkswagen recalls 94,000 ID.4 over battery problem', 'Test Wire', 'testwire.com', 1.2]]));
+    return new Response(l === 'nl' ? g([['Volkswagen roept 94.000 ID.4 terug om accuprobleem', 'AutoWeek', 'www.autoweek.nl', 2], ['Verkoop Volkswagen stijgt in Nederland', 'Testkrant', 'testkrant.nl', 28], ['Volkswagen : les ouvriers et la direction sont en désaccord', 'Test FR', 'testfrance.com', 3]]) : l === 'de' ? g([['VW ruft 94.000 ID.4 wegen Batterieproblem zurück', 'Testblatt', 'testblatt.de', 1]]) : g([['Volkswagen recalls 94,000 ID.4 over battery problem', 'Test Wire', 'testwire.com', 1.2]]));
   }
   const f = S[u.host + u.pathname];
   if (f) return new Response(f(), { headers: { 'Content-Type': 'application/rss+xml' } });
