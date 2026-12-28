@@ -3,6 +3,7 @@ import type { NewsHub } from './hub.ts';
 import { DEFAULTS, KNOWN, marks, type Row } from './db.ts';
 import { addDays, domainOf, fold, isDay, isoWeek, localDay, mondayOf, plain, safeUrl, sha, tokens, weekStart } from './text.ts';
 import { compare, type Item } from './cluster.ts';
+import { isLand, lands, LAND_SQL } from './region.ts';
 import { aiReady, isTest, js, mergeStories, refresh, setTags, weekData } from './pipeline.ts';
 import { clamp, learn, rank, readInstruction, SIGNAL, decay, type Candidate, type Signal, type Taste } from './recommend.ts';
 import { chat, instructionPrompt, parseJson } from './ai.ts';
@@ -84,7 +85,7 @@ function hydrate(c: NewsHub, rows: Row[]): any[] {
     const tags = group(`SELECT story_id,tag FROM story_tags WHERE story_id IN (${m})`), mods = group(`SELECT story_id,model FROM story_models WHERE story_id IN (${m})`), revs = group(`SELECT * FROM reviews WHERE story_id IN (${m})`);
     for (const r of part) {
       const rv = revs.get(r.id)?.[0];
-      out.push({ ...r, facts: js(r.facts), publications: (pubs.get(r.id) || []).map(({ story_id, ...x }) => x), tags: (tags.get(r.id) || []).map((t) => t.tag), models: (mods.get(r.id) || []).map((t) => t.model), review: rv && r.independent_review ? { ...rv, pros: js(rv.pros), cons: js(rv.cons), aspects: js(rv.aspects, {}) } : null });
+      out.push({ ...r, lands: [...new Set((pubs.get(r.id) || []).flatMap((x) => lands(x.domain, x.lang)))], facts: js(r.facts), publications: (pubs.get(r.id) || []).map(({ story_id, ...x }) => x), tags: (tags.get(r.id) || []).map((t) => t.tag), models: (mods.get(r.id) || []).map((t) => t.model), review: rv && r.independent_review ? { ...rv, pros: js(rv.pros), cons: js(rv.cons), aspects: js(rv.aspects, {}) } : null });
     }
   }
   return out;
@@ -94,6 +95,8 @@ function filters(c: NewsHub, q: URLSearchParams): { sql: string; bind: any[] } {
   if (g('cat')) { w.push('(s.category=? OR s.id IN (SELECT story_id FROM story_tags WHERE tag=?))'); b.push(g('cat'), g('cat')); }
   if (g('model')) { w.push('s.id IN (SELECT story_id FROM story_models WHERE model=?)'); b.push(g('model')); }
   if (g('source')) { w.push('EXISTS (SELECT 1 FROM publications p WHERE p.story_id=s.id AND p.domain=?)'); b.push(g('source')); }
+  const land = q.get('land');
+  if (isLand(land)) w.push(`EXISTS (SELECT 1 FROM publications p WHERE p.story_id=s.id AND ${LAND_SQL[land]})`);
   if (g('sentiment')) { w.push('s.sentiment=?'); b.push(g('sentiment')); }
   if (g('review') === '1') w.push('s.independent_review=1');
   if (g('powertrain')) { w.push('s.id IN (SELECT story_id FROM reviews WHERE powertrain=?)'); b.push(g('powertrain')); }
@@ -115,7 +118,7 @@ function open(c: NewsHub, q: URLSearchParams, p: string): any {
   if (p === 'days') {
     const from = q.get('from'), to = q.get('to');
     if (!isDay(from) || !isDay(to) || Date.parse(to) - Date.parse(from) > 62 * DAY) throw new Bad('Ongeldige periode');
-    return { days: Object.fromEntries(c.all('SELECT day, COUNT(*) n FROM stories WHERE hidden=0 AND day BETWEEN ? AND ? GROUP BY day', from, to).map((r) => [r.day, r.n])) };
+    return { days: Object.fromEntries(c.all(`SELECT day, COUNT(*) n FROM stories s WHERE hidden=0 AND day BETWEEN ? AND ?${isLand(q.get('land')) ? ` AND EXISTS (SELECT 1 FROM publications p WHERE p.story_id=s.id AND ${LAND_SQL[q.get('land') as 'nl']})` : ''} GROUP BY day`, from, to).map((r) => [r.day, r.n])) };
   }
   if (p === 'stories') {
     const f = filters(c, q), day = q.get('day'), sort = q.get('sort') === 'waarde';

@@ -48,6 +48,11 @@ try {
     assert.equal((await get('stories?source=testblatt.de')).j.stories.length, 1); assert.equal((await get('stories?q=accuprobleem')).j.stories[0].id, rec[0].id); assert.equal((await get('stories?q=' + encodeURIComponent('" OR 1=1 --'))).s, 200);
     assert.equal((await get('stories?day=2026-02-31')).s, 400); assert.equal((await get('report?week=2025-W53')).s, 400);
   });
+  await t('herkomst: Nederlands, Duits, Europees', async () => {
+    const l = async (k) => (await get('stories?land=' + k)).j.stories; const de = await l('de'), nl = await l('nl'), eu = await l('eu');
+    assert.ok(de.some((s) => s.id === rec[0].id) && nl.some((s) => s.id === rec[0].id)); assert.ok(de.every((s) => s.lands.includes('de')) && nl.every((s) => s.lands.includes('nl')) && eu.every((s) => s.lands.includes('eu')));
+    assert.ok(de.length < nl.length); const d = rec[0].day, n = (await get(`days?from=${d}&to=${d}&land=de`)).j.days[d]; assert.equal(n, de.filter((s) => s.day === d).length); assert.equal((await get("stories?land=' OR 1=1")).s, 200);
+  });
   await t('weekrapport: samenvatting, top 10, rubrieken en volledig nieuws', async () => { const r = (await get('report')).j; assert.ok(r.ongoing && r.exec.length > 50 && r.top.length && r.top.length <= 10); assert.equal(r.stats.stories, r.stories.length); assert.ok(r.top.every((i) => r.stories.some((s) => s.id === i))); });
   await t('vorige week is afgerond en bewaard', async () => assert.ok((await get('reports')).j.weeks.some((x) => x.final)));
   await t('modeloverzicht met bronverwijzingen', async () => { const o = (await get('model?id=golf')).j.overview; assert.ok(o.geprezen[0].ids.length >= 2); });

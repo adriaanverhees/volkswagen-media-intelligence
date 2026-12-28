@@ -7,6 +7,9 @@ import { parseFeed, cleanGoogle, cleanBing, parseGdelt, robotsAllows, extractArt
 import { readAnalysis, parseJson } from '../src/ai.ts';
 import { learn, rank, readInstruction, type Candidate } from '../src/recommend.ts';
 
+import { lands, LAND_SQL } from '../src/region.ts';
+import { DatabaseSync } from 'node:sqlite';
+
 const T = Date.UTC(2026, 11, 20, 9);
 const item = (title: string, o: Partial<Item> = {}): Item => ({ tokens: tokens(title), nums: numbers(title), models: findModels(title, MODELS), category: categorise(title, '', reviewKind(title)).category, vec: null, at: T, unique: !!reviewKind(title), ...o });
 
@@ -103,4 +106,10 @@ test('ontdekking: belangrijk onderwerp buiten interesse krijgt een plek', () => 
 test('geschreven instructie zonder AI', () => {
   const d = [{ key: 'cat:rijtest', words: /rijtest/ }, { key: 'cat:marketing', words: /marketing/ }, { key: 'cat:bedrijfswagens', words: /bedrijfswagen/ }, { key: 'cat:productie', words: /productie/ }];
   assert.deepEqual(readInstruction('Ik wil meer onafhankelijke rijtesten en marketingnieuws, maar minder artikelen over bedrijfswagens en productie.', d), { 'cat:rijtest': 15, 'cat:marketing': 15, 'cat:bedrijfswagens': -15, 'cat:productie': -15 });
+});
+test('herkomst van bronnen: code en database geven hetzelfde antwoord', () => {
+  assert.deepEqual(lands('autoweek.nl', 'nl'), ['nl', 'eu']); assert.deepEqual(lands('autobild.de', 'de'), ['de', 'eu']); assert.deepEqual(lands('autogids.be', 'nl'), ['eu']); assert.deepEqual(lands('autocar.co.uk', 'en'), ['eu']); assert.deepEqual(lands('caranddriver.com', 'en'), []); assert.deepEqual(lands('news38', 'de'), ['de', 'eu']);
+  const db = new DatabaseSync(':memory:');
+  for (const d of ['autoweek.nl', 'driving-dutchman.com', 'autobild.de', 'electrive.com', 'topgear.com', 'autocar.co.uk', 'autogids.be', 'caranddriver.com', 'autocarindia.com', 'x.com.au', 'heise.at', 'news38', 'onbekend', 'moneycontrol.com', 'site.in', 'volkswagen-newsroom.com', 'a.b.fr']) for (const l of ['nl', 'de', 'en'])
+    for (const k of ['nl', 'de', 'eu'] as const) assert.equal(!!db.prepare(`SELECT ${LAND_SQL[k]} v FROM (SELECT ? domain, ? lang) p`).get(d, l)!.v, lands(d, l).includes(k), `${d} ${l} ${k}`);
 });

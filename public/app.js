@@ -10,7 +10,7 @@ export const when = (ms) => F.dt.format(ms), date = (ms) => F.d.format(ms), cap 
 const add = (d, n) => new Date(D(d).getTime() + n * 864e5).toISOString().slice(0, 10), mon = (d) => add(d, -((D(d).getUTCDay() + 6) % 7));
 const week = (d) => { const t = add(mon(d), 3), y = t.slice(0, 4); return `${y}-W${String(1 + Math.round((D(mon(d)) - D(mon(y + '-01-04'))) / 6048e5)).padStart(2, '0')}`; };
 const weekMon = (w) => add(mon(w.slice(0, 4) + '-01-04'), (Number(w.slice(6)) - 1) * 7), wk = (w) => `Week ${Number(w.slice(6))}`;
-export const S = { status: null, admin: false, feedback: {}, filters: {}, sort: 'datum', stories: new Map(), day: '', view: 'week' };
+export const S = { status: null, admin: false, feedback: {}, filters: {}, land: '', sort: 'datum', stories: new Map(), day: '', view: 'week' };
 export const SENT = { positief: 'Positief', neutraal: 'Neutraal', negatief: 'Negatief', gemengd: 'Gemengd', onvoldoende: 'Onvoldoende informatie' };
 const BASIS = { artikel: 'Samengevat op basis van het vrij toegankelijke artikel.', rss: 'Samengevat op basis van de korte omschrijving van de uitgever, niet het hele artikel.', zoek: 'Samengevat op basis van een fragment uit zoekresultaten, niet het hele artikel.', kop: 'Alleen de kop was beschikbaar. Lees de originele bron voor de inhoud.' };
 const ASP = { comfort: 'Rijcomfort', weggedrag: 'Weggedrag', prestaties: 'Prestaties', interieur: 'Interieurkwaliteit', praktisch: 'Praktisch gebruik', infotainment: 'Infotainment', software: 'Software', rijhulp: 'Rijhulpsystemen', verbruik: 'Verbruik', actieradius: 'Actieradius', laden: 'Laden', prijs: 'Prijs-kwaliteit', concurrenten: 'Vergeleken met concurrenten' };
@@ -69,23 +69,26 @@ function header(day) {
   $('#weeklabel').textContent = `${wk(w)}, ${w.slice(0, 4)}`; $('#rangelabel').textContent = `${F.short.format(D(m))} t/m ${F.short.format(D(add(m, 6)))}`;
   const u = S.status.lastUpdate; $('#updated').innerHTML = u ? `Laatste update<br> ${esc(when(u))}${S.status.busy ? ', bezig met verversen' : ''}` : 'Eerste nieuws wordt verzameld';
 }
+const LANDS = [['', 'Alles', 'Nieuws uit alle landen'], ['nl', 'Nederlands', 'Nieuws van Nederlandse media'], ['de', 'Duits', 'Nieuws van Duitse media'], ['eu', 'Europees', 'Nieuws van alle Europese media, ook Nederlandse en Duitse']];
+const landBar = () => `<div class="lands" role="group" aria-label="Herkomst van het nieuws">${LANDS.map(([k, n, t]) => `<button data-land="${k}" aria-pressed="${S.land === k}" title="${t}">${n}</button>`).join('')}</div>`;
+const inLand = (s) => !S.land || s.lands.includes(S.land);
 async function calendar(view, day) {
   const t = S.status.today, m = mon(day), go = (d) => (view === 'week' ? `#/week/${week(d)}` : `#/${view}/${d}`);
   const step = (n) => go(add(day, n));
-  const html = (c) => `<div class="tabs" role="navigation" aria-label="Weergave"><a href="#/dag/${day}"${view === 'dag' ? ' aria-current="page"' : ''}>Dagoverzicht</a><a href="#/week/${week(day)}"${view === 'week' ? ' aria-current="page"' : ''}>Weekoverzicht</a><a href="#/alles"${view === 'alles' ? ' aria-current="page"' : ''}>Alle nieuws</a></div>
+  const html = (c) => `<div class="tabs" role="navigation" aria-label="Weergave"><a href="#/dag/${day}"${view === 'dag' ? ' aria-current="page"' : ''}>Dagoverzicht</a><a href="#/week/${week(day)}"${view === 'week' ? ' aria-current="page"' : ''}>Weekoverzicht</a><a href="#/alles"${view === 'alles' ? ' aria-current="page"' : ''}>Alle nieuws</a>${landBar()}</div>
   <div class="cal"><div class="nav"><button class="icon" data-go="${view === 'week' ? '#/week/' + week(add(day, -7)) : step(-7)}" aria-label="Vorige week" title="Vorige week">${ARR('m12 6-6 6 6 6M19 6l-6 6 6 6')}</button><button class="icon" data-go="${view === 'week' ? '#/dag/' + add(day, -1) : step(-1)}" aria-label="Vorige dag" title="Vorige dag">${ARR('m15 6-6 6 6 6')}</button></div>
   <div class="days">${['Ma', 'Di', 'Wo', 'Do', 'Vr', 'Za', 'Zo'].map((n, i) => { const d = add(m, i), k = c ? c[d] || 0 : null, sel = view !== 'week' && d === day; return `<a href="#/${view === 'alles' ? 'alles' : 'dag'}/${d}" class="${sel ? 'sel ' : ''}${d === t ? 'today ' : ''}${d > t ? 'future' : ''}"${sel ? ' aria-current="date"' : ''} aria-label="${esc(F.long.format(D(d)))}${d === t ? ', vandaag' : ''}, ${k ?? 0} verhalen"><span>${n}</span><b${d === t ? ' title="Vandaag"' : ''}>${D(d).getUTCDate()}<i style="font-style:normal"> ${F.short.format(D(d)).replace(/^\d+ /, '')}</i></b><small>${k === null ? '&nbsp;' : k}<em style="font-style:normal"> ${k === null ? '' : k === 1 ? 'verhaal' : 'verhalen'}</em></small></a>`; }).join('')}</div>
   <div class="nav"><button class="icon" data-go="${view === 'week' ? '#/week/' + week(add(day, 7)) : step(7)}" aria-label="Volgende week" title="Volgende week"${add(m, 7) > t ? ' disabled' : ''}>${ARR('m5 6 6 6-6 6M12 6l6 6-6 6')}</button><button class="icon" data-go="${view === 'week' ? '#/dag/' + add(day, 1) : step(1)}" aria-label="Volgende dag" title="Volgende dag"${add(day, 1) > t ? ' disabled' : ''}>${ARR('m9 6 6 6-6 6')}</button></div>
   <div class="pick"><button class="btn" data-go="${go(t)}">Vandaag</button><input type="date" class="btn" id="date" aria-label="Kies een datum" value="${day}" max="${t}"></div></div>`;
   const el = document.createElement('div'); el.className = 'sticky'; el.innerHTML = html(null);
-  api(`days?from=${m}&to=${add(m, 6)}`).then((r) => { el.innerHTML = html(r.days); }).catch(() => {});
+  api(`days?from=${m}&to=${add(m, 6)}${S.land ? '&land=' + S.land : ''}`).then((r) => { el.innerHTML = html(r.days); }).catch(() => {});
   return el;
 }
 function tools(o = {}) {
   const f = S.filters, sel = (k, lab, opts) => `<select data-f="${k}" aria-label="${lab}" class="${f[k] ? 'on' : ''}"><option value="">${lab}</option>${opts.map(([v, n]) => `<option value="${esc(v)}"${f[k] === v ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
   return `<div class="tools noprint">${o.nocat ? '' : sel('cat', 'Alle categorieën', S.status.categories.map((c) => [c.id, c.name]))}${sel('model', 'Alle modellen', S.status.models.map((c) => [c.id, c.name]))}${sel('source', 'Alle bronnen', S.status.sources.map((c) => [c.domain, c.name]))}${o.power ? sel('powertrain', 'Alle aandrijvingen', ['elektrisch', 'plug-in hybride', 'hybride', 'benzine', 'diesel'].map((x) => [x, cap(x)])) : sel('sentiment', 'Alle sentimenten', Object.entries(SENT))}<select data-sort aria-label="Sorteren"><option value="datum">Sorteren op datum</option><option value="waarde"${S.sort === 'waarde' ? ' selected' : ''}>Sorteren op nieuwswaarde</option></select>${Object.values(f).some(Boolean) ? '<button class="btn" data-clear>Filters wissen</button>' : ''}<span class="gap"></span><button class="btn" data-all="1">Alles uitklappen</button><button class="btn" data-all="0">Alles inklappen</button></div>`;
 }
-const qs = (o = {}) => new URLSearchParams(Object.entries({ ...S.filters, ...(S.sort === 'waarde' ? { sort: 'waarde' } : {}), ...o }).filter(([, v]) => v)).toString();
+const qs = (o = {}) => new URLSearchParams(Object.entries({ ...S.filters, land: S.land, ...(S.sort === 'waarde' ? { sort: 'waarde' } : {}), ...o }).filter(([, v]) => v)).toString();
 const passes = (s) => { const f = S.filters; return (!f.cat || s.category === f.cat || s.tags.includes(f.cat)) && (!f.model || s.models.includes(f.model)) && (!f.source || s.publications.some((p) => p.domain === f.source)) && (!f.sentiment || s.sentiment === f.sentiment); };
 const dayName = (d) => { const t = S.status.today; return d === t ? 'Vandaag, ' + F.long.format(D(d)) : d === add(t, -1) ? 'Gisteren, ' + F.long.format(D(d)) : cap((d.slice(0, 4) === t.slice(0, 4) ? F.long : F.full).format(D(d))); };
 function coverage(d) {
@@ -127,11 +130,17 @@ async function pageDay(m, day) {
   m.append(await calendar('dag', day));
   const r = await api('stories?' + qs({ day })); remember(r.stories);
   const filtered = Object.values(S.filters).some(Boolean), hi = filtered || S.sort === 'waarde' ? [] : [...r.stories].sort((a, b) => b.importance - a.importance).filter((s) => s.importance >= 45).slice(0, 5), n = r.stories.length, rev = r.stories.filter((s) => s.independent_review).length;
-  m.insertAdjacentHTML('beforeend', `<div class="head"><h1>${esc(cap(F.full.format(D(day))))}</h1><span class="meta">${n} ${n === 1 ? 'uniek verhaal' : 'unieke verhalen'}, ${rev} onafhankelijke ${rev === 1 ? 'test' : 'tests'}</span></div>${coverage(day)}${hi.length && n > 6 ? `<section><h2>Belangrijkste nieuws van de dag</h2><div class="list">${hi.map((s) => row(s)).join('')}</div></section>` : ''}<section><h2>${hi.length && n > 6 ? 'Al het nieuws van deze dag' : 'Nieuws'}</h2>${tools()}<div class="list">${r.stories.map((s) => row(s)).join('') || (S.status.stories ? `<p class="empty">${filtered ? 'Geen nieuws met deze filters.' : 'Voor deze dag is geen nieuws gevonden.'}</p>` : starting())}</div></section>`);
+  m.insertAdjacentHTML('beforeend', `<div class="head"><h1>${esc(cap(F.full.format(D(day))))}</h1><span class="meta">${n} ${n === 1 ? 'uniek verhaal' : 'unieke verhalen'}, ${rev} onafhankelijke ${rev === 1 ? 'test' : 'tests'}</span></div>${coverage(day)}${hi.length && n > 6 ? `<section><h2>Belangrijkste nieuws van de dag</h2><div class="list">${hi.map((s) => row(s)).join('')}</div></section>` : ''}<section><h2>${hi.length && n > 6 ? 'Al het nieuws van deze dag' : 'Nieuws'}</h2>${tools()}<div class="list">${r.stories.map((s) => row(s)).join('') || (S.status.stories ? `<p class="empty">${filtered || S.land ? 'Geen nieuws met deze keuze.' : 'Voor deze dag is geen nieuws gevonden.'}</p>` : starting())}</div></section>`);
 }
 async function pageWeek(m, w) {
   const today = S.status.today, day = week(today) === w ? today : weekMon(w); m.append(await calendar('week', day));
   const r = await api('report?week=' + w); remember(r.stories);
+  const total = r.stories.length;
+  if (S.land) {
+    r.stories = r.stories.filter(inLand);
+    r.top = [...r.stories].filter((s) => s.importance >= 45).sort((a, b) => b.importance - a.importance).slice(0, 10).map((s) => s.id);
+    r.stats = { stories: r.stories.length, publications: r.stories.reduce((a, s) => a + s.publications.length, 0), reviews: r.stories.filter((s) => s.independent_review).length, sources: new Set(r.stories.flatMap((s) => s.publications.map((p) => p.domain))).size };
+  }
   const by = new Map(r.stories.map((s) => [s.id, s])), shown = new Map(), top = r.top.filter((i) => by.has(i));
   const item = (i, lab) => { if (shown.has(i)) return `<button class="ref" data-ref="${i}">${esc(by.get(i).title)} <span class="small">(zie ${shown.get(i)})</span></button>`; shown.set(i, lab); return row(by.get(i), { date: 1, print: 1 }); };
   const sec = (k, t, none) => { const l = (r.sections[k] || []).filter((i) => by.has(i)); return `<section><h2>${t}</h2>${l.length ? `<div class="list">${l.map((i) => item(i, t)).join('')}</div>` : `<p class="small">${none}</p>`}</section>`; };
@@ -140,10 +149,10 @@ async function pageWeek(m, w) {
   const x = r.stats;
   m.insertAdjacentHTML('beforeend', `<div class="head"><h1>${wk(w)}: ${F.short.format(D(r.from))} t/m ${F.dmy.format(D(r.to))}</h1><span class="meta">${r.ongoing ? 'Lopende week, wordt nog bijgewerkt' : r.final ? 'Definitief rapport' : 'Rapport wordt nog afgerond'}</span><button class="btn right noprint" data-print>Afdrukken of PDF</button></div>
   <div class="stats"><div><b>${num(x.stories)}</b> unieke verhalen</div><div><b>${num(x.publications)}</b> publicaties</div><div><b>${num(x.reviews)}</b> onafhankelijke rijtesten</div><div><b>${num(x.sources)}</b> actieve nieuwsbronnen</div></div>${coverage(r.from)}
-  ${r.stories.length ? `<div class="exec"><h2>Samenvatting van de week</h2>${(r.exec || 'De samenvatting wordt gemaakt zodra er voldoende nieuws is verwerkt.').split('\n\n').map((p) => `<p>${esc(p)}</p>`).join('')}<p class="small">${r.by === 'ai' ? `Door AI samengesteld uit de verzamelde berichten, ${esc(when(r.at))}.` : r.exec ? 'Automatisch samengesteld uit de koppen.' : ''}</p></div>
+  ${r.stories.length ? `<div class="exec"><h2>Samenvatting van de week</h2>${S.land ? '<p class="small">Deze samenvatting gaat over al het nieuws, niet alleen over je keuze.</p>' : ''}${(r.exec || 'De samenvatting wordt gemaakt zodra er voldoende nieuws is verwerkt.').split('\n\n').map((p) => `<p>${esc(p)}</p>`).join('')}<p class="small">${r.by === 'ai' ? `Door AI samengesteld uit de verzamelde berichten, ${esc(when(r.at))}.` : r.exec ? 'Automatisch samengesteld uit de koppen.' : ''}</p></div>
   <section><h2>Top 10 belangrijkste nieuwsverhalen</h2>${top.length ? `<div class="list">${top.map((i) => item(i, 'Top 10')).join('')}</div>` : '<p class="small">Er zijn deze week nog geen verhalen met duidelijke nieuwswaarde.</p>'}</section>
   ${sec('reviews', 'Rijtesten &amp; Reviews', 'Geen onafhankelijke rijtesten gevonden.')}${sec('marketing', 'Marketing &amp; Merkpositionering', 'Geen marketing- of merknieuws gevonden.')}${sec('modellen', 'Nieuwe modellen &amp; Productnieuws', 'Geen modelnieuws gevonden.')}${sec('concurrentie', 'Concurrentie', 'Geen relevant concurrentienieuws gevonden.')}${sec('verkoop', 'Verkoop &amp; Marktaandeel', 'Geen verkoopnieuws gevonden.')}${sec('reputatie', 'Media &amp; Reputatie', 'Geen opvallend positieve, negatieve of gemengde berichtgeving gevonden.')}
-  <section class="fullweek"><h2>Volledig weeknieuws</h2>${tools()}<div id="fullweek">${full ? full + '</div>' : '<p class="empty">Geen nieuws met deze filters.</p>'}</div></section>` : S.status.stories ? '<p class="empty">Voor deze week is geen nieuws gevonden.</p>' : starting()}`);
+  <section class="fullweek"><h2>Volledig weeknieuws</h2>${tools()}<div id="fullweek">${full ? full + '</div>' : '<p class="empty">Geen nieuws met deze filters.</p>'}</div></section>` : S.status.stories ? `<p class="empty">${S.land && total ? 'Geen nieuws met deze herkomst in deze week. Kies “Alles” voor al het nieuws.' : 'Voor deze week is geen nieuws gevonden.'}</p>` : starting()}`);
 }
 async function pageAll(m, day) {
   m.append(await calendar('alles', day || S.status.today));
@@ -152,11 +161,11 @@ async function pageAll(m, day) {
 }
 async function pageSearch(m, q) {
   $('#search input').value = q;
-  m.insertAdjacentHTML('beforeend', `<div class="head"><h1>Zoeken naar “${esc(q)}”</h1><span class="meta">In koppen, samenvattingen en bronnen</span></div>${tools()}`);
+  m.insertAdjacentHTML('beforeend', `<div class="head"><h1>Zoeken naar “${esc(q)}”</h1><span class="meta">In koppen, samenvattingen en bronnen</span></div>${landBar()}${tools()}`);
   await feed(m, { q });
 }
 async function pageReviews(m) {
-  m.insertAdjacentHTML('beforeend', `<div class="head"><h1>Rijtesten &amp; Reviews</h1><span class="meta">Onafhankelijke tests; persberichten en gesponsorde artikelen tellen niet mee</span></div><p>Terugkerende plus- en minpunten per auto staan bij <a href="#/modellen">Modellen</a>.</p>${tools({ nocat: 1, power: 1 })}<div class="inline noprint"><label>Van <input type="date" class="btn" data-f="from" value="${esc(S.filters.from || '')}"></label><label>tot en met <input type="date" class="btn" data-f="to" value="${esc(S.filters.to || '')}"></label></div>`);
+  m.insertAdjacentHTML('beforeend', `<div class="head"><h1>Rijtesten &amp; Reviews</h1><span class="meta">Onafhankelijke tests; persberichten en gesponsorde artikelen tellen niet mee</span></div><p>Terugkerende plus- en minpunten per auto staan bij <a href="#/modellen">Modellen</a>.</p>${landBar()}${tools({ nocat: 1, power: 1 })}<div class="inline noprint"><label>Van <input type="date" class="btn" data-f="from" value="${esc(S.filters.from || '')}"></label><label>tot en met <input type="date" class="btn" data-f="to" value="${esc(S.filters.to || '')}"></label></div>`);
   await feed(m, { review: '1' });
 }
 async function pageModels(m) {
@@ -233,6 +242,7 @@ document.addEventListener('click', async (e) => {
   if (t.dataset.src && art) { track('click', +art.dataset.id, t.dataset.src); flush(); return; }
   if (t.dataset.all) return $$('#main .story').forEach((x) => toggle(x, t.dataset.all === '1'));
   if (t.dataset.ref) { const x = $(`.story[data-id="${+t.dataset.ref}"]`); if (x) { toggle(x, true); x.scrollIntoView({ block: 'start' }); $('.row', x).focus({ preventScroll: true }); } return; }
+  if ('land' in t.dataset) { S.land = t.dataset.land; await route(true); $(`[data-land="${S.land}"]`)?.focus({ preventScroll: true }); return; }
   if ('clear' in t.dataset) { S.filters = {}; return route(true); }
   if ('print' in t.dataset) return print();
   if ('retry' in t.dataset) return route();
