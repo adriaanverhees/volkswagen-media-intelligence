@@ -1,4 +1,4 @@
-# Volkswagen Media Intelligence
+# VW Media Intelligence
 
 Persoonlijke, onafhankelijke nieuwsmonitor over Volkswagen. Verzamelt elk uur nieuws, voegt dubbele berichten samen, maakt Nederlandse samenvattingen en leert wat jij belangrijk vindt. Geen officiële website van Volkswagen.
 
@@ -7,7 +7,7 @@ Persoonlijke, onafhankelijke nieuwsmonitor over Volkswagen. Verzamelt elk uur ni
 1. **GitHub**: maak een gratis account op github.com en zet deze map in een nieuwe, besloten (private) repository met de naam `volkswagen-media-intelligence`.
 2. **Cloudflare**: maak een gratis account op dash.cloudflare.com. Kies het gratis abonnement; een betaalkaart is niet nodig.
 3. Ga in Cloudflare naar **Workers & Pages**, kies **Create application** en dan **Import a repository**. Koppel GitHub en kies de repository.
-4. Laat de naam `volkswagen-media-intelligence` staan (die moet gelijk zijn aan `name` in `wrangler.jsonc`). Het deploycommando is `npx wrangler deploy`. Klik op **Save and Deploy**.
+4. De naam bij Cloudflare is `vw-media-intelligence` (die moet gelijk zijn aan `name` in `wrangler.jsonc`). Het deploycommando is `npx wrangler deploy`. Klik op **Save and Deploy**.
 5. Open de Worker, ga naar **Settings > Variables and Secrets** en voeg een **Secret** toe met de naam `ADMIN_PASSWORD`. Kies een uniek wachtwoord van minstens 12 tekens. Zet dit nooit in GitHub.
 6. Open het adres dat eindigt op `.workers.dev`. Binnen ongeveer tien minuten start de eerste verzameling vanzelf. Direct starten kan via **Inloggen > Systeemstatus > Nu nieuws ophalen**.
 

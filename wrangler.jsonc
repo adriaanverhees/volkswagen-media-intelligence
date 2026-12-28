@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   // Deze naam bepaalt het webadres: <naam>.<jouw-subdomein>.workers.dev
-  "name": "volkswagen-media-intelligence",
+  "name": "vw-media-intelligence",
   "main": "src/index.ts",
   "compatibility_date": "2026-06-01",
   "workers_dev": true,
