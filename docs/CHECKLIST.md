@@ -17,6 +17,7 @@
 | Mobiel | geslaagd op 390 pixels breed | |
 | Bezoeker kan niets wijzigen of privé zien | geslaagd | |
 | Feedback werkt door, blijft bewaard, kan worden gewist | geslaagd | |
-| AI-verbruik gemeten, limiet netjes afgehandeld | meting geslaagd; opraken van het tegoed niet nagebootst | te controleren |
+| AI-verbruik gemeten, limiet netjes afgehandeld | geslaagd, ook het opraken en herstellen van het tegoed | te controleren |
+| Gratis leeslimiet database bij 20.000 verhalen | geslaagd: herhaalronde ongeveer 69.000 rijen, openen van de startpagina ongeveer 1.450 (was 141.500) | te controleren |
 | Nederlandse samenvattingen | keten geslaagd | taalkwaliteit van het echte model te controleren |
 | Productieadres, inloggen, geheimen | | te controleren |

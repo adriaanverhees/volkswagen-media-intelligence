@@ -65,7 +65,14 @@ CREATE TABLE robots (host TEXT PRIMARY KEY, body TEXT NOT NULL, at INTEGER NOT N
 'CREATE INDEX pubs_via ON publications(via)',
 // Versie 4: gedeelde toegangscode en stemmen van collega's
 `CREATE TABLE guests (hash TEXT PRIMARY KEY, code TEXT NOT NULL, at INTEGER NOT NULL);
-CREATE TABLE team_votes (story_id INTEGER NOT NULL, guest TEXT NOT NULL, v INTEGER NOT NULL CHECK (v IN (-1,1)), at INTEGER NOT NULL, PRIMARY KEY (story_id, guest));`];
+CREATE TABLE team_votes (story_id INTEGER NOT NULL, guest TEXT NOT NULL, v INTEGER NOT NULL CHECK (v IN (-1,1)), at INTEGER NOT NULL, PRIMARY KEY (story_id, guest));`,
+// Versie 5: gerichte indexen en bewaarde tellingen, zodat een groot archief binnen de gratis leeslimiet blijft.
+`DROP INDEX stories_day;
+CREATE INDEX stories_day ON stories(hidden, day);
+DROP INDEX stories_ai;
+CREATE INDEX stories_ai ON stories(ai_status, hidden, first_at DESC);
+CREATE INDEX stories_value ON stories(hidden, importance DESC, first_at DESC, id DESC);
+CREATE TABLE agg (key TEXT PRIMARY KEY, data TEXT NOT NULL, at INTEGER NOT NULL);`];
 
 export const DEFAULTS: Record<string, string> = {
   access_code: '',

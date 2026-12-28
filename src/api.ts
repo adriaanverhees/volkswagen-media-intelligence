@@ -34,7 +34,8 @@ export async function handle(c: NewsHub, req: Request): Promise<Response> {
     if (req.method !== 'GET') throw new Bad('Alleen lezen', 405);
     const key = u.pathname + u.search, hit = c.cache.get(key), now = Date.now();
     const extra: Record<string, string> = locked ? { 'X-VMI-Private': '1' } : {};
-    if (hit && hit.v === c.version && now - hit.t < 300000) return json(hit.body, 200, extra);
+    const heavy = /^(model|analytics)$/.test(p) || u.searchParams.has('q');
+    if (hit && ((hit.v === c.version && now - hit.t < 600000) || (heavy && now - hit.t < 900000))) return json(hit.body, 200, extra);
     const body = JSON.stringify(open(c, u.searchParams, p));
     c.cache.set(key, { v: c.version, t: now, body });
     return json(body, 200, extra);
@@ -199,10 +200,14 @@ function filters(c: NewsHub, q: URLSearchParams): { sql: string; bind: any[] } {
 function open(c: NewsHub, q: URLSearchParams, p: string): any {
   const today = c.today();
   if (p === 'status') {
-    const first = c.one('SELECT MIN(day) d FROM stories WHERE hidden=0')?.d ?? null, cnt = c.one('SELECT COUNT(*) s, COALESCE(SUM(pubs),0) p FROM stories WHERE hidden=0')!;
-    return { today, week: isoWeek(today), lastUpdate: c.num('last_update') || null, startedAt: c.num('started_at'), firstDay: first, stories: cnt.s, publications: cnt.p, defaultView: c.get('default_view'), pending: c.one("SELECT COUNT(*) n FROM stories WHERE ai_status='pending' AND hidden=0")!.n,
+    const first = c.one('SELECT MIN(day) d FROM stories WHERE hidden=0')?.d ?? null, tot = c.agg('totals', () => {
+      const n = c.one('SELECT COUNT(*) s, COALESCE(SUM(pubs),0) p FROM stories WHERE hidden=0')!;
+      c.set('agg_n', n.s);
+      return { s: n.s as number, p: n.p as number, sources: c.all('SELECT domain, MAX(publisher) name, COUNT(*) n FROM publications GROUP BY domain ORDER BY n DESC LIMIT 80') };
+    });
+    return { today, week: isoWeek(today), lastUpdate: c.num('last_update') || null, startedAt: c.num('started_at'), firstDay: first, stories: tot.s, publications: tot.p, defaultView: c.get('default_view'), pending: c.one("SELECT COUNT(*) n FROM stories INDEXED BY stories_ai WHERE ai_status='pending' AND hidden=0")!.n,
       busy: !!c.one("SELECT 1 x FROM jobs WHERE status='bezig'"), categories: c.all('SELECT id,name FROM categories WHERE active=1 ORDER BY sort'), models: c.models().map((m) => ({ id: m.id, name: m.name, commercial: m.commercial })),
-      sources: c.all('SELECT domain, MAX(publisher) name, COUNT(*) n FROM publications GROUP BY domain ORDER BY n DESC LIMIT 80') };
+      sources: tot.sources };
   }
   if (p === 'days') {
     const from = q.get('from'), to = q.get('to');
@@ -237,13 +242,13 @@ function open(c: NewsHub, q: URLSearchParams, p: string): any {
     const rows = c.all(`SELECT ${COLS} FROM stories s WHERE day BETWEEN ? AND ? AND hidden=0 ORDER BY first_at DESC, id DESC LIMIT 800`, d.from, d.to);
     return { ...d, exec: saved.exec ?? '', by: saved.by ?? '', at: rep?.at ?? null, final: !!rep?.final, ongoing: w === isoWeek(today), stories: hydrate(c, rows) };
   }
-  if (p === 'reports') {
+  if (p === 'reports') return c.agg('reports', () => {
     const first = c.one('SELECT MIN(day) d FROM stories WHERE hidden=0')?.d;
     const by = new Map<string, any>();
     for (const r of c.all('SELECT day, COUNT(*) n, SUM(pubs) p, SUM(independent_review) r FROM stories WHERE hidden=0 GROUP BY day')) { const w = isoWeek(r.day), x = by.get(w) || { week: w, from: mondayOf(r.day), to: addDays(mondayOf(r.day), 6), stories: 0, publications: 0, reviews: 0 }; x.stories += r.n; x.publications += r.p; x.reviews += r.r; by.set(w, x); }
     const fin = new Map(c.all('SELECT week,final FROM reports').map((r) => [r.week, r.final]));
     return { first, startedDay: localDay(c.num('started_at')), weeks: [...by.values()].map((x) => ({ ...x, final: !!fin.get(x.week), ongoing: x.week === isoWeek(today) })).sort((a, b) => (a.week < b.week ? 1 : -1)) };
-  }
+  });
   if (p === 'team') {
     const now = Date.now(), t = teamProfile(c);
     if (!t.votes) return { votes: 0, voters: 0, stories: [] };
@@ -251,7 +256,7 @@ function open(c: NewsHub, q: URLSearchParams, p: string): any {
     const st = new Map(l.length ? hydrate(c, c.all(`SELECT ${COLS} FROM stories WHERE id IN (${marks(l.length)})`, ...l.map((x) => x.id))).map((x) => [x.id, x]) : []);
     return { votes: t.votes, voters: t.voters, stories: l.map((x) => ({ ...st.get(x.id), pick: x.why })) };
   }
-  if (p === 'models') return { models: c.all('SELECT m.id,m.name,m.commercial,COUNT(s.id) stories,COALESCE(SUM(s.independent_review),0) reviews,MAX(s.day) latest FROM models m LEFT JOIN story_models x ON x.model=m.id LEFT JOIN stories s ON s.id=x.story_id AND s.hidden=0 WHERE m.active=1 GROUP BY m.id ORDER BY m.sort') };
+  if (p === 'models') return c.agg('models', () => ({ models: c.all('SELECT m.id,m.name,m.commercial,COUNT(s.id) stories,COALESCE(SUM(s.independent_review),0) reviews,MAX(s.day) latest FROM models m LEFT JOIN story_models x ON x.model=m.id LEFT JOIN stories s ON s.id=x.story_id AND s.hidden=0 WHERE m.active=1 GROUP BY m.id ORDER BY m.sort') }));
   if (p === 'model') {
     const m = c.models().find((x) => x.id === q.get('id'));
     if (!m) throw new Bad('Model niet gevonden', 404);
@@ -329,7 +334,7 @@ async function admin(c: NewsHub, req: Request, u: URL, p: string): Promise<Respo
       for (let i = 0; i < it.length; i++) for (let j = i + 1; j < it.length; j++) { if (it[i].unique || it[j].unique) continue; const v = compare(it[i], it[j]); if (v.score >= (it[i].vec && it[j].vec ? 0.72 : 0.4)) pairs.push({ score: Math.round(v.score * 100), a: { id: rows[i].id, title: rows[i].title, pubs: rows[i].pubs }, b: { id: rows[j].id, title: rows[j].title, pubs: rows[j].pubs } }); }
       return json({ pairs: pairs.sort((a, b) => b.score - a.score).slice(0, 40), hidden: c.all('SELECT id,title,title_src,hidden_why,day FROM stories WHERE hidden=1 ORDER BY first_at DESC LIMIT 100'), corrections: c.all('SELECT type,a,b,at FROM corrections ORDER BY id DESC LIMIT 20'), bias: c.num('cluster_bias') });
     }
-    if (p === 'system') return json({ jobs: c.all('SELECT id,trigger,started,finished,status,total,found,added,dups,errors,json_array_length(queue) open FROM jobs ORDER BY id DESC LIMIT 25'), errors: c.all('SELECT at,scope,message FROM errors ORDER BY id DESC LIMIT 60'), queue: c.all('SELECT ai_status k, COUNT(*) n FROM stories WHERE hidden=0 GROUP BY ai_status'), lastUpdate: c.num('last_update'), gnewsPause: c.num('gnews_pause'), aiPause: c.num('ai_pause'), aiAvailable: !!c.ai });
+    if (p === 'system') return json({ jobs: c.all('SELECT id,trigger,started,finished,status,total,found,added,dups,errors,json_array_length(queue) open FROM jobs ORDER BY id DESC LIMIT 25'), errors: c.all('SELECT at,scope,message FROM errors ORDER BY id DESC LIMIT 60'), queue: ['pending', 'mislukt'].map((k) => ({ k, n: c.one('SELECT COUNT(*) n FROM stories INDEXED BY stories_ai WHERE ai_status=? AND hidden=0', k)!.n })).concat({ k: 'klaar', n: c.agg('done', () => c.one("SELECT COUNT(*) n FROM stories WHERE ai_status='klaar' AND hidden=0")!.n as number) }).filter((x) => x.n), lastUpdate: c.num('last_update'), gnewsPause: c.num('gnews_pause'), aiPause: c.num('ai_pause'), aiAvailable: !!c.ai });
     if (p === 'access') {
       const t = teamProfile(c), names = new Map<string, string>([...c.all('SELECT id,name FROM categories').map((x) => ['cat:' + x.id, x.name] as [string, string]), ...c.models().map((x) => ['model:' + x.id, x.name] as [string, string])]);
       return json({ code: codeOf(c), entered: codeOf(c) ? c.one('SELECT COUNT(*) n FROM guests WHERE code=?', (await sha('code' + codeOf(c))).slice(0, 32))!.n : 0, votes: t.votes, voters: t.voters, learned: [...t.learned].filter(([k, v]) => names.has(k) && Math.abs(v) >= 0.5).map(([k, v]) => ({ name: names.get(k), v })).sort((a, b) => b.v - a.v),
@@ -338,7 +343,7 @@ async function admin(c: NewsHub, req: Request, u: URL, p: string): Promise<Respo
     if (p === 'visits') return json({ today: c.today(), rows: c.all("SELECT day, substr(metric,8) page, value n FROM usage WHERE day>=? AND metric LIKE 'bezoek:%' ORDER BY day", addDays(c.today(), -83)) });
     if (p === 'usage') {
       const today = new Date().toISOString().slice(0, 10), t = Object.fromEntries(c.all('SELECT metric,value FROM usage WHERE day=?', today).map((r) => [r.metric, r.value]));
-      return json({ cost: 0, today: t, history: c.all('SELECT day,metric,value FROM usage WHERE day>=? ORDER BY day', addDays(today, -30)), storage: c.size(), pending: c.one("SELECT COUNT(*) n FROM stories WHERE ai_status='pending' AND hidden=0")!.n, publications: c.one('SELECT COUNT(*) n FROM publications')!.n, stories: c.one('SELECT COUNT(*) n FROM stories')!.n,
+      return json({ cost: 0, today: t, history: c.all('SELECT day,metric,value FROM usage WHERE day>=? ORDER BY day', addDays(today, -30)), storage: c.size(), pending: c.one("SELECT COUNT(*) n FROM stories INDEXED BY stories_ai WHERE ai_status='pending' AND hidden=0")!.n, publications: c.one('SELECT COUNT(*) n FROM publications')!.n, stories: c.one('SELECT COUNT(*) n FROM stories')!.n,
         limits: { neurons: 10000, budget: c.num('ai_daily_neurons'), requests: 100000, rows_read: 5e6, rows_written: 1e5, storage: 1e9, active_ms: 13000 / 0.128 * 1000 } });
     }
     if (p === 'settings') return json({ settings: Object.fromEntries(Object.keys(DEFAULTS).filter((k) => k !== 'access_code').map((k) => [k, c.get(k)])), categories: c.all('SELECT * FROM categories ORDER BY sort') });

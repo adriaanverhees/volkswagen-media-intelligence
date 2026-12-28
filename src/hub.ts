@@ -34,6 +34,14 @@ export class NewsHub extends DurableObject<Env> implements Ctx {
     this.all('INSERT INTO errors(at,scope,message) VALUES (?,?,?)', Date.now(), scope, m);
     this.all('DELETE FROM errors WHERE id <= (SELECT MAX(id)-500 FROM errors)');
   }
+  /** Bewaarde telling over het hele archief. Hoe groter het archief, hoe minder vaak opnieuw geteld (30 minuten tot 24 uur). */
+  agg<T>(key: string, make: () => T): T {
+    const r = this.one('SELECT data,at FROM agg WHERE key=?', key), n = this.num('agg_n'), now = Date.now();
+    if (r && n >= 50 && now - r.at < Math.max(30 * 60000, Math.min(24, (n / 20000) * 8) * 36e5)) return JSON.parse(r.data);
+    const v = make();
+    this.all('INSERT INTO agg VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET data=excluded.data, at=excluded.at', key, JSON.stringify(v), now);
+    return v;
+  }
   size(): number { return this.sql.databaseSize; }
   async wake(ms: number): Promise<void> { await this.ctx.storage.setAlarm(Date.now() + ms); }
 

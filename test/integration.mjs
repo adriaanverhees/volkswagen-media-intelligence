@@ -104,6 +104,13 @@ try {
     await post('admin/access', { code: 'nieuwe-code-1' }); assert.equal((await fetch(B + '/api/stories', { headers: { Cookie: g1 } })).status, 401); assert.equal((await get('stories', true)).s, 200);
     await post('admin/access', { code: '' }); jar = ''; assert.equal((await get('stories')).s, 200); jar = adm;
   });
+  await wait(61000); // snelheidslimiet van de vorige tests laten aflopen
+  await t('AI-tegoed op: wachtrij blijft staan, site werkt door, daarna automatisch herstel', async () => {
+    await fetch(B + '/__test/quota?a=1'); await post('admin/reanalyse', { id: rec[0].id }); let s; for (let i = 0; i < 20; i++) { await wait(1000); s = (await get('admin/system', true)).j; if (s.aiPause > Date.now()) break; }
+    assert.ok(s.aiPause > Date.now()); assert.equal(s.queue.find((q) => q.k === 'pending').n, 1); assert.ok(s.errors.some((e) => /dagtegoed is op/.test(e.message))); assert.equal((await get('stories?q=accuprobleem')).s, 200);
+    await fetch(B + '/__test/quota?a=0'); await post('admin/refresh', {}); for (let i = 0; i < 200; i++) { await wait(1000); s = (await get('admin/system', true)).j; if (!s.queue.find((q) => q.k === 'pending')) break; }
+    assert.ok(!s.queue.find((q) => q.k === 'pending'));
+  });
   await t('noindex en beveiligingskoppen', async () => { const r = await fetch(B + '/'); assert.match(r.headers.get('x-robots-tag'), /noindex/); assert.match(r.headers.get('content-security-policy'), /default-src 'self'/); assert.match((await get('status')).h.get('x-robots-tag'), /noindex/); });
   await t('snelheidslimiet', async () => { const r = await Promise.all([...Array(170)].map(() => fetch(B + '/api/status').then((x) => x.status))); assert.ok(r.includes(429)); });
 } finally { console.log(`\n${ok} geslaagd, ${bad} mislukt`); if (bad) console.log(log.split('\n').filter((l) => !/ (GET|POST) /.test(l)).join('\n').slice(0, 5000)); if (!process.env.KEEP) try { process.kill(-w.pid); } catch {} process.exitCode = bad ? 1 : 0; if (process.env.KEEP) { w.unref(); w.stdout.destroy(); w.stderr.destroy(); } }

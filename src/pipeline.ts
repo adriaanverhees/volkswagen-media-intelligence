@@ -290,7 +290,8 @@ async function analyseBatch(c: Ctx): Promise<boolean> {
   const rows = c.all("SELECT * FROM stories WHERE ai_status='pending' AND hidden=0 AND ai_tries<5 ORDER BY first_at DESC LIMIT 60").sort((a, b) => (a.day === b.day ? b.importance - a.importance : a.day < b.day ? 1 : -1)).slice(0, 3);
   if (!rows.length) return false;
   const ok = await Promise.all(rows.map((s) => analyse(c, s).then(() => true).catch((e) => {
-    c.all("UPDATE stories SET ai_tries=ai_tries+1, ai_status=CASE WHEN ai_tries>=4 THEN 'mislukt' ELSE ai_status END WHERE id=?", s.id);
+    // Een opgebruikt dagtegoed is geen mislukte poging van dit verhaal.
+    if (!(e instanceof QuotaError)) c.all("UPDATE stories SET ai_tries=ai_tries+1, ai_status=CASE WHEN ai_tries>=4 THEN 'mislukt' ELSE ai_status END WHERE id=?", s.id);
     pause(c, e, 'samenvatting'); return false;
   })));
   if (!ok.some(Boolean)) c.set('ai_retry', Date.now() + 10 * MIN);

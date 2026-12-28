@@ -35,5 +35,24 @@ const ai = { calls: 0, async run(_m: string, i: any) {
   const kop = (/\] (.*)/.exec(u)?.[1] || '').trim(), test = /rijtest|getest/i.test(kop);
   return { choices: [{ message: { content: JSON.stringify({ kop, samenvatting: `Testsamenvatting bij: ${kop}. Dit is een fictieve tekst voor de controle van de weergave en bevat geen echt nieuws.`, feiten: ['Dit is het eerste testfeit', 'Dit is het tweede testfeit', 'Dit verzonnen getal is 987654'], categorie: /terug/.test(kop) ? 'veiligheid' : /campagne/.test(kop) ? 'marketing' : /Verkoop/.test(kop) ? 'verkoop' : test ? 'rijtest' : 'algemeen', tags: ['ev'], regio: 'Nederland', belang: /terug/.test(kop) ? 85 : 40, sentiment: /terug/.test(kop) ? 'negatief' : 'neutraal', sentiment_uitleg: 'Testuitleg', waarom: '', relevant: true, soort: test ? 'rijtest' : 'nieuws', ...(test ? { review: { uitvoering: '', aandrijving: 'benzine', conclusie: 'Comfortabele gezinsauto.', score: '9/10', pluspunten: ['Comfort'], minpunten: ['Bediening'], aspecten: { comfort: 'Comfortabel' } } } : {}) }) } }], usage: { prompt_tokens: 700, completion_tokens: 300 } };
 } };
-export class NewsHub extends Real { constructor(ctx: DurableObjectState, env: any) { globalThis.fetch = mock as any; super(ctx, { ...env, AI: ai }); } }
-export default worker;
+let quota = false;
+export class NewsHub extends Real {
+  constructor(ctx: DurableObjectState, env: any) { globalThis.fetch = mock as any; super(ctx, { ...env, AI: { run: async (m: string, i: any) => { if (quota) throw new Error('4006: you have used up your daily free allocation of 10,000 neurons'); return ai.run(m, i); } } }); }
+  /** Alleen voor tests: AI-tegoed op, grote archieven en het tellen van gelezen rijen. */
+  async probe(cmd: string, arg: string): Promise<any> {
+    if (cmd === 'quota') { quota = arg === '1'; if (!quota) { this.set('ai_pause', 0); this.set('ai_retry', 0); } return { quota }; }
+    if (cmd === 'fill') {
+      const n = Number(arg), per = 60, now = Date.now();
+      this.ctx.storage.transactionSync(() => { for (let i = 0; i < n; i++) {
+        const at = now - Math.floor(i / per) * 864e5 - (i % per) * 6e5, day = this.today() && new Date(at).toISOString().slice(0, 10);
+        const id = this.one("INSERT INTO stories(title,title_src,category,day,first_at,last_at,ai_status,importance,vec) VALUES (?,?,'algemeen',?,?,?,'klaar',40,?) RETURNING id", 'Vulling ' + i, 'Vulling ' + i, day, at, at, new Uint8Array(1024).fill(i % 100).buffer)!.id;
+        this.all("INSERT INTO publications(story_id,url,url_norm,title,title_norm,publisher,domain,lang,region,quality,published_at,found_at,via) VALUES (?,?,?,?,?,?,?,'nl','NL',0.5,?,?,'rss')", id, 'https://v.nl/' + i, 'v.nl/' + i, 'Vulling ' + i, 'vulling ' + i, 'V' + (i % 300), 'v' + (i % 300) + '.nl', at, at);
+        this.all('INSERT INTO story_models VALUES (?,?)', id, 'golf');
+      } });
+      this.changed(); return { n };
+    }
+    const k = arg; const { meter } = await import('../src/db.ts'); const b = meter.read; this.changed();
+    const r = await this.fetch(new Request('https://x.nl/api/' + k)); await r.text(); return { path: k, status: r.status, read: meter.read - b };
+  }
+}
+export default { ...worker, async fetch(req: Request, env: any) { const u = new URL(req.url); if (u.pathname.startsWith('/__test/')) return Response.json(await env.HUB.get(env.HUB.idFromName('main')).probe(u.pathname.slice(8), u.searchParams.get('a') || '')); return worker.fetch(req, env); } };
