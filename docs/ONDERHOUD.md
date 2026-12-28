@@ -21,4 +21,4 @@
 ## Wat bewust wordt gerespecteerd
 - Alleen openbare adressen via https; `robots.txt`, betaalmuren en AI-voorbehouden van uitgevers.
 - Volledige artikelen worden niet opgeslagen, alleen een korte omschrijving, samenvatting en link.
-- Van bezoekers wordt niets bewaard. IP-adressen staan alleen tijdelijk in het werkgeheugen voor de snelheidslimiet; bij een mislukte inlogpoging wordt een kwartier lang een gehashte versie bewaard.
+- De bezoekteller bewaart alleen aantallen per dag en per onderdeel, zonder cookies of persoonsgegevens. IP-adressen staan alleen tijdelijk in het werkgeheugen voor de snelheidslimiet; bij een mislukte inlogpoging wordt een kwartier lang een gehashte versie bewaard.

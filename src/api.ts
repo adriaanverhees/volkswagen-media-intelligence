@@ -19,6 +19,7 @@ export async function handle(c: NewsHub, req: Request): Promise<Response> {
     c.use('requests', 1);
     if (p === 'login') return await login(c, req);
     if (p === 'me') return json({ admin: await isAdmin(c, req), configured: c.password.length >= 12 });
+    if (p === 'visit') return await visit(c, req, u);
     if (p.startsWith('admin/') || p === 'logout') {
       if (!(await isAdmin(c, req))) throw new Bad('Niet ingelogd', 401);
       if (req.method === 'POST') sameOrigin(req, u);
@@ -72,6 +73,21 @@ async function login(c: NewsHub, req: Request): Promise<Response> {
   c.all('DELETE FROM sessions WHERE expires<?', now);
   c.all('INSERT INTO sessions VALUES (?,?)', await sha(t + c.password), now + 30 * DAY);
   return json({ ok: true }, 200, { 'Set-Cookie': cook(t, 30 * 86400) });
+}
+
+// ---------- Anonieme bezoekteller: alleen aantallen per dag en onderdeel, niets over de bezoeker ----------
+const PAGES = ['dag', 'week', 'alles', 'zoek', 'reviews', 'modellen', 'model', 'rapporten', 'archief', 'analytics', 'verhaal'];
+async function visit(c: NewsHub, req: Request, u: URL): Promise<Response> {
+  if (req.method !== 'POST') throw new Bad('Alleen POST', 405);
+  sameOrigin(req, u);
+  const b = await body(req);
+  if (!PAGES.includes(b.page)) throw new Bad('Onbekend onderdeel');
+  // De beheerder telt zichzelf niet mee.
+  if (await isAdmin(c, req)) return json({ ok: true, skipped: true });
+  const add = (m: string) => c.all('INSERT INTO usage VALUES (?,?,1) ON CONFLICT(day,metric) DO UPDATE SET value=value+1', c.today(), 'bezoek:' + m);
+  add(b.page);
+  if (b.first === true) add('totaal');
+  return json({ ok: true });
 }
 
 // ---------- Openbaar ----------
@@ -238,6 +254,7 @@ async function admin(c: NewsHub, req: Request, u: URL, p: string): Promise<Respo
       return json({ pairs: pairs.sort((a, b) => b.score - a.score).slice(0, 40), hidden: c.all('SELECT id,title,title_src,hidden_why,day FROM stories WHERE hidden=1 ORDER BY first_at DESC LIMIT 100'), corrections: c.all('SELECT type,a,b,at FROM corrections ORDER BY id DESC LIMIT 20'), bias: c.num('cluster_bias') });
     }
     if (p === 'system') return json({ jobs: c.all('SELECT id,trigger,started,finished,status,total,found,added,dups,errors,json_array_length(queue) open FROM jobs ORDER BY id DESC LIMIT 25'), errors: c.all('SELECT at,scope,message FROM errors ORDER BY id DESC LIMIT 60'), queue: c.all('SELECT ai_status k, COUNT(*) n FROM stories WHERE hidden=0 GROUP BY ai_status'), lastUpdate: c.num('last_update'), gnewsPause: c.num('gnews_pause'), aiPause: c.num('ai_pause'), aiAvailable: !!c.ai });
+    if (p === 'visits') return json({ today: c.today(), rows: c.all("SELECT day, substr(metric,8) page, value n FROM usage WHERE day>=? AND metric LIKE 'bezoek:%' ORDER BY day", addDays(c.today(), -83)) });
     if (p === 'usage') {
       const today = new Date().toISOString().slice(0, 10), t = Object.fromEntries(c.all('SELECT metric,value FROM usage WHERE day=?', today).map((r) => [r.metric, r.value]));
       return json({ cost: 0, today: t, history: c.all('SELECT day,metric,value FROM usage WHERE day>=? ORDER BY day', addDays(today, -30)), storage: c.size(), pending: c.one("SELECT COUNT(*) n FROM stories WHERE ai_status='pending' AND hidden=0")!.n, publications: c.one('SELECT COUNT(*) n FROM publications')!.n, stories: c.one('SELECT COUNT(*) n FROM stories')!.n,

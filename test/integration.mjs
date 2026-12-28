@@ -82,6 +82,11 @@ try {
   });
   await t('instellingen en bronnen worden gecontroleerd', async () => { assert.equal((await post('admin/settings', { ADMIN: 1 })).s, 400); assert.equal((await post('admin/source', { kind: 'rss', url: 'https://127.0.0.1/rss' })).s, 400); assert.equal((await post('admin/model', { key: 'testx', name: 'Test X', words: '(a+)+$' })).s, 400); });
   await t('AI-verbruik en kosten zichtbaar', async () => { const j = (await get('admin/usage', true)).j; assert.equal(j.cost, 0); assert.ok(j.today.neurons > 0 && j.today.summaries > 0 && j.storage > 0); console.log('      verbruik:', JSON.stringify(j.today), 'opslag', j.storage); });
+  await t('bezoekteller: anoniem, alleen beheerder ziet cijfers, beheerder telt niet mee', async () => {
+    const k = jar; jar = ''; assert.equal((await post('visit', { page: 'week', first: true })).s, 200); await post('visit', { page: 'dag', first: false });
+    assert.equal((await post('visit', { page: '<script>' })).s, 400); assert.equal((await post('visit', { page: 'dag' }, { Origin: 'https://kwaad.example' })).s, 403); assert.equal((await get('visit')).s, 405); assert.equal((await get('admin/visits')).s, 401);
+    jar = k; await post('visit', { page: 'week', first: true }); const v = Object.fromEntries((await get('admin/visits', true)).j.rows.map((x) => [x.page, x.n])); assert.deepEqual(v, { dag: 1, totaal: 1, week: 1 });
+  });
   await t('noindex en beveiligingskoppen', async () => { const r = await fetch(B + '/'); assert.match(r.headers.get('x-robots-tag'), /noindex/); assert.match(r.headers.get('content-security-policy'), /default-src 'self'/); assert.match((await get('status')).h.get('x-robots-tag'), /noindex/); });
   await t('snelheidslimiet', async () => { const r = await Promise.all([...Array(170)].map(() => fetch(B + '/api/status').then((x) => x.status))); assert.ok(r.includes(429)); });
 } finally { console.log(`\n${ok} geslaagd, ${bad} mislukt`); if (bad) console.log(log.split('\n').filter((l) => !/ (GET|POST) /.test(l)).join('\n').slice(0, 5000)); if (!process.env.KEEP) try { process.kill(-w.pid); } catch {} process.exitCode = bad ? 1 : 0; if (process.env.KEEP) { w.unref(); w.stdout.destroy(); w.stderr.destroy(); } }

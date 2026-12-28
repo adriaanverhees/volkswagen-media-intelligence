@@ -1,5 +1,5 @@
 // Beheerpagina's. De server controleert elke handeling opnieuw.
-import { $, $$, S, api, bars, cap, cols, esc, num, route, row, toast, watch, when } from '/app.js';
+import { $, $$, S, add, week, api, bars, cap, cols, esc, num, route, row, toast, watch, when } from '/app.js';
 const head = (t, s = '') => `<div class="head"><h1>${t}</h1><span class="meta">${s}</span></div>`;
 const keep = (l) => l.forEach((s) => { S.stories.set(s.id, s); S.feedback[s.id] = s.feedback; });
 const act = (el, f) => { el.disabled = true; f().catch((e) => toast(e.message)).finally(() => (el.disabled = false)); };
@@ -41,6 +41,18 @@ const P = {
     <section><h2>Verzameltaken</h2><div class="scroll"><table><tr><th>Start</th><th>Soort</th><th>Status</th><th class="n">Gevonden</th><th class="n">Nieuw</th><th class="n">Dubbel</th><th class="n">Fouten</th></tr>${r.jobs.map((j) => `<tr><td>${when(j.started)}</td><td>${cap(j.trigger)}</td><td>${j.status === 'bezig' ? `Bezig, nog ${j.open} van ${j.total}` : cap(j.status)}</td><td class="n">${j.found}</td><td class="n">${j.added}</td><td class="n">${j.dups}</td><td class="n">${j.errors}</td></tr>`).join('')}</table></div></section>
     <section><h2>Laatste meldingen</h2>${r.errors.length ? `<div class="scroll"><table>${r.errors.map((e) => `<tr><td class="small">${when(e.at)}</td><td>${esc(e.scope)}</td><td>${esc(e.message)}</td></tr>`).join('')}</table></div>` : '<p class="small">Geen meldingen.</p>'}</section>`;
     $('#go', m).onclick = (e) => act(e.target, async () => { const x = await api('admin/refresh', {}); toast(x.result === 'gestart' ? 'Verzamelen is gestart' : 'Er loopt al een verzameling'); setTimeout(() => route(true), 3000); });
+  },
+  async bezoeken(m) {
+    const r = await api('admin/visits'), N = { dag: 'Dagoverzicht', week: 'Weekoverzicht', alles: 'Alle nieuws', zoek: 'Zoeken', reviews: 'Rijtesten & Reviews', modellen: 'Modellen', model: 'Eén model', rapporten: 'Weekrapporten', archief: 'Nieuwsarchief', analytics: 'Analytics', verhaal: 'Los bericht' };
+    const tot = new Map(r.rows.filter((x) => x.page === 'totaal').map((x) => [x.day, x.n])), pages = {}, weeks = new Map(), days = [];
+    for (let i = 29; i >= 0; i--) days.push(add(r.today, -i));
+    for (const x of r.rows) if (x.page !== 'totaal' && x.day >= days[0]) pages[x.page] = (pages[x.page] || 0) + x.n;
+    for (const [d, n] of tot) weeks.set(week(d), (weeks.get(week(d)) || 0) + n);
+    const sum = days.reduce((a, d) => a + (tot.get(d) || 0), 0), short = (d) => `${+d.slice(8)}-${+d.slice(5, 7)}`;
+    m.innerHTML = head('Bezoekcijfers', 'Alleen zichtbaar voor jou') + `<div class="stats"><div><b>${num(tot.get(r.today))}</b> bezoeken vandaag</div><div><b>${num(weeks.get(week(r.today)))}</b> deze week</div><div><b>${num(sum)}</b> laatste 30 dagen</div></div>
+    ${r.rows.length ? `<section><h2>Bezoeken per dag</h2>${cols(days.map((d) => ({ label: short(d), n: tot.get(d) || 0 })), 'bezoeken')}</section>
+    <div class="grid2"><section><h2>Meest bekeken onderdelen</h2><p class="small">Aantal keer geopend, laatste 30 dagen</p>${bars(Object.entries(pages).map(([k, n]) => ({ k: N[k] || k, n })).sort((a, b) => b.n - a.n))}</section><section><h2>Per week</h2><table><tr><th>Week</th><th class="n">Bezoeken</th></tr>${[...weeks].sort((a, b) => (a[0] < b[0] ? 1 : -1)).map(([w, n]) => `<tr><td>Week ${+w.slice(6)}, ${w.slice(0, 4)}</td><td class="n">${num(n)}</td></tr>`).join('')}</table></section></div>` : '<p class="empty">Er zijn nog geen bezoeken geteld.</p>'}
+    <p class="notice">Een bezoek is één keer de site openen. Opent dezelfde collega de site drie keer, dan zijn dat drie bezoeken; het aantal mensen is dus lager. Je eigen bezoeken tellen niet mee als je bent ingelogd. Er wordt niets over personen bewaard.</p>`;
   },
   async limieten(m) {
     const r = await api('admin/usage'), L = r.limits, t = r.today, days = [...new Set(r.history.map((h) => h.day))], ser = (k) => days.map((d) => ({ label: d.slice(8) + '-' + d.slice(5, 7), n: Math.round(r.history.find((h) => h.day === d && h.metric === k)?.value || 0) }));

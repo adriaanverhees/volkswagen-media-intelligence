@@ -7,8 +7,8 @@ const fmt = (o) => new Intl.DateTimeFormat('nl-NL', o);
 const F = { long: fmt({ weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }), full: fmt({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }), short: fmt({ day: 'numeric', month: 'short', timeZone: 'UTC' }), dmy: fmt({ day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }), time: fmt({ hour: '2-digit', minute: '2-digit', timeZone: TZ }), dt: fmt({ day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: TZ }), d: fmt({ day: 'numeric', month: 'short', year: 'numeric', timeZone: TZ }) };
 const D = (d) => new Date(d + 'T00:00:00Z');
 export const when = (ms) => F.dt.format(ms), date = (ms) => F.d.format(ms), cap = (s) => s[0].toUpperCase() + s.slice(1), num = (n) => Number(n || 0).toLocaleString('nl-NL');
-const add = (d, n) => new Date(D(d).getTime() + n * 864e5).toISOString().slice(0, 10), mon = (d) => add(d, -((D(d).getUTCDay() + 6) % 7));
-const week = (d) => { const t = add(mon(d), 3), y = t.slice(0, 4); return `${y}-W${String(1 + Math.round((D(mon(d)) - D(mon(y + '-01-04'))) / 6048e5)).padStart(2, '0')}`; };
+export const add = (d, n) => new Date(D(d).getTime() + n * 864e5).toISOString().slice(0, 10), mon = (d) => add(d, -((D(d).getUTCDay() + 6) % 7));
+export const week = (d) => { const t = add(mon(d), 3), y = t.slice(0, 4); return `${y}-W${String(1 + Math.round((D(mon(d)) - D(mon(y + '-01-04'))) / 6048e5)).padStart(2, '0')}`; };
 const weekMon = (w) => add(mon(w.slice(0, 4) + '-01-04'), (Number(w.slice(6)) - 1) * 7), wk = (w) => `Week ${Number(w.slice(6))}`;
 export const S = { status: null, admin: false, feedback: {}, filters: {}, land: '', sort: 'datum', stories: new Map(), day: '', view: 'week' };
 export const SENT = { positief: 'Positief', neutraal: 'Neutraal', negatief: 'Negatief', gemengd: 'Gemengd', onvoldoende: 'Onvoldoende informatie' };
@@ -59,7 +59,7 @@ export const watch = (root = document) => S.admin && $$('.story:not([data-w])', 
 
 // ---------- Onderdelen ----------
 const SECT = [['', 'Overzicht'], ['reviews', 'Rijtesten & Reviews'], ['modellen', 'Modellen'], ['rapporten', 'Weekrapporten'], ['archief', 'Nieuwsarchief'], ['analytics', 'Analytics']];
-const ADM = [['foryou', 'Voor jou'], ['favorieten', 'Favorieten'], ['interesses', 'Mijn interesses'], ['bronnen', 'Nieuwsbronnen'], ['zoektermen', 'Zoektermen'], ['duplicaten', 'Duplicatenbeheer'], ['systeem', 'Systeemstatus'], ['limieten', 'Gebruikslimieten'], ['instellingen', 'Instellingen']];
+const ADM = [['foryou', 'Voor jou'], ['favorieten', 'Favorieten'], ['interesses', 'Mijn interesses'], ['bronnen', 'Nieuwsbronnen'], ['zoektermen', 'Zoektermen'], ['duplicaten', 'Duplicatenbeheer'], ['systeem', 'Systeemstatus'], ['bezoeken', 'Bezoekcijfers'], ['limieten', 'Gebruikslimieten'], ['instellingen', 'Instellingen']];
 export function menu() {
   const h = location.hash.replace(/^#\//, ''), cur = (k, a) => (a ? h === 'beheer/' + k : k ? h.startsWith(k) || (k === 'modellen' && h.startsWith('model/')) : !h || /^(dag|week|alles)/.test(h)) ? ' aria-current="page"' : '';
   $('#nav').innerHTML = SECT.map(([k, n]) => `<a href="#/${k}"${cur(k)}>${esc(n)}</a>`).join('') + (S.admin ? `<h3>Beheer</h3>${ADM.map(([k, n]) => `<a href="#/beheer/${k}"${cur(k, 1)}>${n}</a>`).join('')}<button id="logout">Uitloggen</button>` : `<h3>Beheer</h3><a href="#/login"${cur('login')}>Inloggen</a>`);
@@ -233,6 +233,13 @@ export async function route(keep) {
     if (['alles', 'zoek', 'reviews'].includes(view)) { old.replaceWith(m); if (!keep) scrollTo(0, 0); await run(); } else { await (run || (() => { m.innerHTML = '<p class="empty">Deze pagina bestaat niet. <a href="#/">Naar het overzicht</a></p>'; }))(); if (my !== seq) return; $('#main').replaceWith(m); scrollTo(0, keep ? y : 0); }
   } catch (e) { if (my !== seq) return; m.insertAdjacentHTML('beforeend', `<p class="empty err">${esc(e.message)}</p><button class="btn" data-retry>Opnieuw proberen</button>`); if (!m.isConnected) $('#main').replaceWith(m); }
   watch(m); scrolled();
+  if (!keep) count(view);
+}
+// Anonieme bezoekteller: stuurt alleen de naam van het onderdeel. Een ververste pagina telt niet als nieuw bezoek.
+let first = performance.getEntriesByType('navigation')[0]?.type !== 'reload';
+function count(page) {
+  if (S.admin || ['login', 'beheer'].includes(page)) return;
+  api('visit', { page, first }).catch(() => {}); first = false;
 }
 const scrolled = () => { const v = S.view; $('#totop').hidden = !(['dag', 'week', 'alles'].includes(v) && (scrollY > 1400 || (v !== 'week' && S.day !== S.status?.today))); };
 addEventListener('scroll', scrolled, { passive: true });
