@@ -59,9 +59,8 @@ footer{border-top:1px solid var(--line);padding:16px 24px;font-size:13px;color:v
 .stats{display:flex;flex-wrap:wrap;gap:4px 28px;margin:8px 0 0}.stats div{display:flex;gap:6px;align-items:baseline}.stats b{font-size:18px;font-weight:650;color:var(--navy);font-variant-numeric:tabular-nums}
 .exec{border-top:2px solid var(--navy);padding:14px 0 4px;margin-top:16px;font-size:16.5px;line-height:1.6;max-width:74ch}.exec p+p{margin-top:10px}.exec h2{margin-bottom:6px}
 section{margin-top:28px}
-.lead{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:36px;align-items:start}.side2{margin-top:16px;display:grid;gap:14px}.card{margin:0;border:1px solid var(--line);border-radius:4px;padding:14px 16px}.card>*+*{margin-top:6px}.card h2{margin-bottom:0}.quote{display:block;width:100%;height:190px;border:0;background:var(--soft)}.gapl{margin-left:14px}
+.lead{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:36px;align-items:start}.side2{margin-top:16px;display:grid;gap:14px}.card{margin:0;border:1px solid var(--line);border-radius:4px;padding:14px 16px}.card>*+*{margin-top:6px}.card h2{margin-bottom:0}.quote{display:block;width:100%;height:190px;border:0;background:var(--soft)}
 .photo{display:block;width:100%;aspect-ratio:3/2;object-fit:cover;border-radius:3px;background:var(--soft)}.modelpic{max-width:380px}.modelpic p{margin-top:6px}
-.car{display:block;width:100%;height:auto;max-width:260px;margin:4px auto;stroke:var(--navy);stroke-width:2.4}.car .fill{fill:var(--sel)}.car .glass{fill:#fff}.car circle{fill:#fff}
 @media(min-width:1201px){.lead .row{grid-template-columns:50px 128px minmax(0,1fr) auto 18px;gap:10px}.lead .body{padding-left:66px}}
 @media(max-width:1200px){.lead{grid-template-columns:1fr;gap:0}.side2{grid-template-columns:repeat(auto-fit,minmax(270px,1fr))}}section>h2{margin-bottom:8px}.sech{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px}
 .ref{display:block;width:100%;text-align:left;border:0;background:none;padding:8px 6px;border-bottom:1px solid var(--line);color:var(--blue);font-size:14px}.ref:hover{background:var(--soft)}
