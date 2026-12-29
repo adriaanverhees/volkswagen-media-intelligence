@@ -5,10 +5,10 @@ export interface Env { HUB: DurableObjectNamespace<NewsHub>; ASSETS: Fetcher; AI
 
 const hits = new Map<string, { n: number; t: number }>();
 const memo = new Map<string, { body: string; t: number }>();
-const LIMIT = 150; // verzoeken per minuut per bezoeker (per Cloudflare-server)
+const LIMIT = 500; // verzoeken per minuut per IP-adres; collega's op één kantoornetwerk delen dat adres
 const HEAD = { 'Content-Type': 'application/json; charset=utf-8', 'X-Robots-Tag': 'noindex, nofollow, noarchive', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' };
 const hub = (env: Env) => env.HUB.get(env.HUB.idFromName('main'), { locationHint: 'weur' });
-const PRIVATE = /^\/api\/(admin\/|login$|logout$|me$|visit$|enter$|votes$|vote$|team$)/;
+const PRIVATE = /^\/api\/(admin\/|login$|logout$|me$|visit$|enter$|votes$|vote$|team$|photo$)/;
 
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {

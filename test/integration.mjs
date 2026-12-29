@@ -57,6 +57,10 @@ try {
   await t('weekrapport: samenvatting, top 10, rubrieken en volledig nieuws', async () => { const r = (await get('report')).j; assert.ok(r.ongoing && r.exec.length > 50 && r.top.length && r.top.length <= 10); assert.equal(r.stats.stories, r.stories.length); assert.ok(r.top.every((i) => r.stories.some((s) => s.id === i))); });
   await t('vorige week is afgerond en bewaard', async () => assert.ok((await get('reports')).j.weeks.some((x) => x.final)));
   await t('modeloverzicht met bronverwijzingen', async () => { const o = (await get('model?id=golf')).j.overview; assert.ok(o.geprezen[0].ids.length >= 2); });
+  await t('modelfoto met naamsvermelding; verkeerde licentie, verkeerd artikel en ontbrekend worden overgeslagen', async () => {
+    const m = Object.fromEntries((await get('status?p=1')).j.models.map((x) => [x.id, x.photo])); assert.equal(m.golf.author, 'Test Fotograaf'); assert.equal(m.golf.license, 'CC BY-SA 4.0'); assert.equal(m.passat, null); assert.equal(m.id1, null); assert.equal(m.taigo, null);
+    const r = await fetch(B + '/api/photo?m=golf'), b = new Uint8Array(await r.arrayBuffer()); assert.equal(r.headers.get('content-type'), 'image/jpeg'); assert.deepEqual([b[0], b[1]], [255, 216]); assert.equal((await get('photo?m=passat')).s, 404);
+  });
   await t('bezoeker: niets te wijzigen, niets privé te zien', async () => {
     for (const p of ['admin/interests', 'admin/foryou', 'admin/system', 'admin/settings', 'admin/export', 'admin/feedback', 'admin/usage']) assert.equal((await get(p)).s, 401, p);
     const k = jar; jar = ''; for (const p of ['admin/track', 'admin/feedback', 'admin/settings', 'admin/merge', 'admin/refresh', 'logout']) assert.equal((await post(p, { id: 1 })).s, 401, p); assert.equal((await post('stories', {})).s, 405); jar = k;
@@ -91,7 +95,7 @@ try {
     const adm = jar; jar = ''; assert.equal((await post('vote', { id: rec[0].id, v: 1 })).s, 401); assert.equal((await get('stories')).s, 200);
     assert.equal((await post('admin/access', { code: 'geheim-1234' })).s, 401); jar = adm; assert.equal((await post('admin/access', { code: 'kort' })).s, 400); assert.equal((await post('admin/access', { code: 'geheim-1234' })).s, 200);
     await get('status', true); // beheerder vult de tussenopslag; die mag niet lekken
-    jar = ''; for (const p of ['stories', 'status', 'report', 'days?from=2026-12-21&to=2026-12-27', 'story?id=' + rec[0].id, 'team', 'votes', 'analytics', 'model?id=golf']) assert.equal((await get(p)).s, 401, p);
+    jar = ''; for (const p of ['stories', 'status', 'report', 'days?from=2026-12-21&to=2026-12-27', 'story?id=' + rec[0].id, 'team', 'votes', 'photo?m=golf', 'analytics', 'model?id=golf']) assert.equal((await get(p)).s, 401, p);
     const pub = (await get('me')).j; assert.deepEqual([pub.private, pub.guest, pub.admin], [true, false, false]); assert.ok(!JSON.stringify(pub).includes('geheim'));
     assert.equal((await post('enter', { code: 'fout-1234' })).s, 401); const gast = async (c) => (await post('enter', { code: c })).h.get('set-cookie').split(';')[0];
     const g1 = await gast(' Geheim-1234 '), g2 = await gast('geheim-1234'); jar = g1; const a = await fetch(B + '/api/stories', { headers: { Cookie: g1 } }); assert.equal(a.status, 200); assert.equal(a.headers.get('cache-control'), 'no-store');
@@ -104,7 +108,7 @@ try {
     await post('admin/access', { code: 'nieuwe-code-1' }); assert.equal((await fetch(B + '/api/stories', { headers: { Cookie: g1 } })).status, 401); assert.equal((await get('stories', true)).s, 200);
     await post('admin/access', { code: '' }); jar = ''; assert.equal((await get('stories')).s, 200); jar = adm;
   });
-  await wait(61000); // snelheidslimiet van de vorige tests laten aflopen
+
   await t('AI-tegoed op: wachtrij blijft staan, site werkt door, daarna automatisch herstel', async () => {
     await fetch(B + '/__test/quota?a=1'); await post('admin/reanalyse', { id: rec[0].id }); let s; for (let i = 0; i < 20; i++) { await wait(1000); s = (await get('admin/system', true)).j; if (s.aiPause > Date.now()) break; }
     assert.ok(s.aiPause > Date.now()); assert.equal(s.queue.find((q) => q.k === 'pending').n, 1); assert.ok(s.errors.some((e) => /dagtegoed is op/.test(e.message))); assert.equal((await get('stories?q=accuprobleem')).s, 200);
@@ -112,5 +116,5 @@ try {
     assert.ok(!s.queue.find((q) => q.k === 'pending'));
   });
   await t('noindex en beveiligingskoppen', async () => { const r = await fetch(B + '/'); assert.match(r.headers.get('x-robots-tag'), /noindex/); assert.match(r.headers.get('content-security-policy'), /default-src 'self'/); assert.match((await get('status')).h.get('x-robots-tag'), /noindex/); });
-  await t('snelheidslimiet', async () => { const r = await Promise.all([...Array(170)].map(() => fetch(B + '/api/status').then((x) => x.status))); assert.ok(r.includes(429)); });
+  await t('snelheidslimiet', async () => { const r = await Promise.all([...Array(520)].map(() => fetch(B + '/api/status').then((x) => x.status))); assert.ok(r.includes(429)); });
 } finally { console.log(`\n${ok} geslaagd, ${bad} mislukt`); if (bad) console.log(log.split('\n').filter((l) => !/ (GET|POST) /.test(l)).join('\n').slice(0, 5000)); if (!process.env.KEEP) try { process.kill(-w.pid); } catch {} process.exitCode = bad ? 1 : 0; if (process.env.KEEP) { w.unref(); w.stdout.destroy(); w.stderr.destroy(); } }

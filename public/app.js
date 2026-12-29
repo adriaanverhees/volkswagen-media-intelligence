@@ -150,11 +150,18 @@ const BODY = { suv: 'M14 78V60q1-9 10-11l28-5 22-20q4-4 10-4h62q7 0 11 5l17 21 1
 const GLASS = { suv: 'M62 44l19-17q2-2 6-2h24v19zM118 25h26q5 0 8 4l12 15h-46z', hatch: 'M64 49l20-15q3-2 7-2h20v17zM118 32h20q5 0 9 4l14 13h-43z', wagon: 'M64 50l20-14q3-2 7-2h20v16zM118 34h42q5 0 7 4l6 12h-55z', bus: 'M36 42l14-16q2-2 6-2h20v18zM83 24h38v18H83zM128 24h38v18h-38z' };
 const bodyOf = (id) => (['idbuzz', 'transporter', 'caddy', 'crafter'].includes(id) ? 'bus' : ['passat', 'arteon', 'id7'].includes(id) ? 'wagon' : ['golf', 'polo', 'id1', 'id3', 'idpolo', 'up'].includes(id) ? 'hatch' : 'suv');
 const car = (id) => { const b = bodyOf(id); return `<svg class="car" viewBox="0 0 204 100" aria-hidden="true"><path d="M4 92h196" stroke="#c4ccd9"/><path class="fill" d="${BODY[b]}H176a17 17 0 0 0-34 0H68a17 17 0 0 0-34 0z"/><path class="glass" d="${GLASS[b]}"/><circle cx="51" cy="79" r="13"/><circle cx="51" cy="79" r="5"/><circle cx="159" cy="79" r="13"/><circle cx="159" cy="79" r="5"/></svg>`; };
+const picOf = (id) => S.status.models.find((m) => m.id === id)?.photo;
+/** Echte foto met naamsvermelding; anders de eigen tekening. */
+function picture(id) {
+  const p = picOf(id);
+  if (!p) return `${car(id)}<p class="small">Tekening van het type auto. Er is nog geen vrije foto gevonden.</p>`;
+  return `<img class="photo" src="/api/photo?m=${esc(id)}&v=${p.at}" alt="Volkswagen ${esc(modName(id))}" loading="lazy"><p class="small">Foto: <a href="${link(p.page)}" target="_blank" rel="noopener noreferrer">${esc(p.author)}</a>, ${p.license_url ? `<a href="${link(p.license_url)}" target="_blank" rel="noopener noreferrer">${esc(p.license)}</a>` : esc(p.license)}, via Wikimedia Commons. De uitvoering kan afwijken.</p>`;
+}
 function newModel(stories) {
   const s = stories.filter((x) => ['nieuwmodel', 'productupdate'].includes(x.category) && x.models.length).sort((a, b) => b.importance - a.importance || b.first_at - a.first_at)[0] || stories.filter((x) => x.models.length).sort((a, b) => b.importance - a.importance)[0];
   if (!s) return '';
   const id = s.models[0];
-  return `<section class="card"><h2>${s.category === 'nieuwmodel' ? 'Nieuw model in beeld' : 'Model in het nieuws'}</h2>${car(id)}<h3>${esc(modName(id))}</h3><p>${esc(s.title)}</p><p class="small">Schets van het type auto, geen foto van dit model.</p><p><a href="#/verhaal/${s.id}">Lees het bericht</a> <a class="gapl" href="#/model/${esc(id)}">Alles over dit model</a></p></section>`;
+  return `<section class="card"><h2>${s.category === 'nieuwmodel' ? 'Nieuw model in beeld' : 'Model in het nieuws'}</h2>${picture(id)}<h3>${esc(modName(id))}</h3><p>${esc(s.title)}</p><p><a href="#/verhaal/${s.id}">Lees het bericht</a> <a class="gapl" href="#/model/${esc(id)}">Alles over dit model</a></p></section>`;
 }
 async function pageWeek(m, w) {
   const today = S.status.today, day = week(today) === w ? today : weekMon(w); m.append(await calendar('week', day));
@@ -203,7 +210,7 @@ async function pageModel(m, id) {
   const rev = r.stories.filter((s) => s.independent_review), rest = r.stories.filter((s) => !s.independent_review);
   const refs = (ids) => ids.map((i) => S.stories.get(i)).filter(Boolean).map((s) => { const p = s.publications[0]; return `<a href="${link(p.url)}" target="_blank" rel="noopener noreferrer">${esc(p.publisher)}</a>`; }).join(', ');
   const part = (k, t) => (o?.[k]?.length ? `<div><h3>${t}</h3><ul>${o[k].map((x) => `<li>${esc(x.punt)} <span class="small">(${refs(x.ids)})</span></li>`).join('')}</ul></div>` : '');
-  m.innerHTML = `<div class="head"><h1>Volkswagen ${esc(r.name)}</h1><span class="meta">${r.stories.length} verhalen, ${rev.length} onafhankelijke tests</span></div>
+  m.innerHTML = `<div class="head"><h1>Volkswagen ${esc(r.name)}</h1><span class="meta">${r.stories.length} verhalen, ${rev.length} onafhankelijke tests</span></div>${picOf(r.id) ? `<div class="modelpic">${picture(r.id)}</div>` : ''}
   <section><h2>Terugkerende conclusies uit tests</h2>${o ? `<div class="cols">${part('geprezen', 'Vaak geprezen')}${part('bekritiseerd', 'Vaak bekritiseerd')}${part('verschillen', 'Verschillen tussen testers')}${part('kansen', 'Mogelijke communicatiekansen')}</div><p class="small">AI-analyse van ${o.reviews} tests, ${esc(when(o.at))}. Alleen punten uit minstens twee tests.</p>` : '<p class="small">Nog te weinig onafhankelijke tests met voldoende inhoud voor een betrouwbare vergelijking (minimaal drie).</p>'}</section>
   <section><h2>Rijtesten &amp; Reviews</h2><div class="list">${rev.map((s) => row(s, { date: 1 })).join('') || '<p class="empty">Nog geen onafhankelijke tests gevonden.</p>'}</div></section><section><h2>Overig nieuws</h2><div class="list">${rest.map((s) => row(s, { date: 1 })).join('') || '<p class="empty">Nog geen nieuws gevonden.</p>'}</div></section>`;
 }

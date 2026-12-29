@@ -3,6 +3,7 @@ import { DEFAULTS, KNOWN, marks, type Row } from './db.ts';
 import { addDays, domainOf, isoWeek, localDay, localHour, mondayOf, norm, normUrl, numbers, overlap, plain, sha, tokens, weekStart } from './text.ts';
 import { categorise, findModels, importance, isOpinion, isSponsored, relevance, reviewKind, type Model } from './classify.ts';
 import { compare, quantise, type Item } from './cluster.ts';
+import { findPhoto } from './photos.ts';
 import { pubLang } from './region.ts';
 import { discoverFeed, extractArticle, FetchError, isFeed, queryUrl, readItems, robotsAllows, safeFetch, type RawItem } from './feeds.ts';
 import { chat, embed, overviewPrompt, parseJson, QuotaError, readAnalysis, reportPrompt, storyPrompt } from './ai.ts';
@@ -64,6 +65,7 @@ export async function step(c: Ctx): Promise<number | null> {
     c.changed();
     return 500;
   }
+  if (await photoStep(c)) return 700;
   if (await embedMissing(c)) return 500;
   if (await analyseBatch(c)) return 1000;
   if (await reports(c)) return 1000;
@@ -269,6 +271,20 @@ async function embedMissing(c: Ctx): Promise<boolean> {
     const hit = index.filter((e) => e.id !== r.id && !gone.has(e.id) && e.item.at <= me.item.at).map((e) => ({ e, v: compare(me.item, e.item, bias) })).filter((x) => x.v.action === 'merge').sort((x, y) => y.v.score - x.v.score)[0];
     if (hit && !c.one('SELECT locked FROM stories WHERE id=?', hit.e.id)?.locked) { mergeStories(c, hit.e.id, r.id); gone.add(r.id); }
   }
+  return true;
+}
+
+// ---------- Modelfoto's ----------
+/** Eén model per stap. Gevonden foto's worden na 60 dagen vernieuwd, ontbrekende na een week opnieuw gezocht. */
+async function photoStep(c: Ctx): Promise<boolean> {
+  const now = Date.now(), m = c.one('SELECT m.id, m.name, p.ok had FROM models m LEFT JOIN photos p ON p.model=m.id WHERE m.active=1 AND (p.at IS NULL OR p.at < CASE WHEN p.ok=1 THEN ? ELSE ? END) ORDER BY p.at IS NOT NULL, m.sort LIMIT 1', now - 60 * DAY, now - 7 * DAY);
+  if (!m) return false;
+  try {
+    const f = await findPhoto(m.id, m.name);
+    if (f) { c.all('INSERT INTO photos VALUES (?,?,1,?,?,?,?,?,?) ON CONFLICT(model) DO UPDATE SET at=excluded.at, ok=1, data=excluded.data, mime=excluded.mime, author=excluded.author, license=excluded.license, license_url=excluded.license_url, page=excluded.page', m.id, now, f.data, f.mime, f.author, f.license, f.licenseUrl, f.page); c.changed(); return true; }
+  } catch (e) { c.error('modelfoto: ' + m.name, e); }
+  // Niets gevonden: een eerdere foto blijft staan.
+  c.all('INSERT INTO photos(model,at,ok) VALUES (?,?,0) ON CONFLICT(model) DO UPDATE SET at=excluded.at', m.id, now);
   return true;
 }
 

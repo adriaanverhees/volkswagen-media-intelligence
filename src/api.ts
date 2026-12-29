@@ -23,6 +23,12 @@ export async function handle(c: NewsHub, req: Request): Promise<Response> {
     if (p === 'me') { const g = await guestOf(c, req); return json({ admin: await isAdmin(c, req), configured: c.password.length >= 12, private: locked, guest: !!g }); }
     // Op slot: alles wat hierna komt is alleen voor de beheerder en mensen met de toegangscode.
     if (locked && !p.startsWith('admin/') && p !== 'logout' && !(await guestOf(c, req)) && !(await isAdmin(c, req))) throw new Bad('Vul eerst de toegangscode in', 401);
+    if (p === 'photo') {
+      if (req.method !== 'GET') throw new Bad('Alleen lezen', 405);
+      const f = c.one('SELECT data,mime FROM photos WHERE ok=1 AND model=?', (u.searchParams.get('m') || '').slice(0, 30));
+      if (!f) throw new Bad('Geen foto', 404);
+      return new Response(f.data, { headers: { ...HEAD, 'Content-Type': f.mime, 'Cache-Control': 'private, max-age=604800' } });
+    }
     if (p === 'votes' || p === 'vote') return await votes(c, req, u, p);
     if (p === 'visit') return await visit(c, req, u);
     if (p.startsWith('admin/') || p === 'logout') {
@@ -200,13 +206,14 @@ function filters(c: NewsHub, q: URLSearchParams): { sql: string; bind: any[] } {
 function open(c: NewsHub, q: URLSearchParams, p: string): any {
   const today = c.today();
   if (p === 'status') {
+    const photos = new Map(c.all('SELECT model,at,author,license,license_url,page FROM photos WHERE ok=1').map(({ model, ...x }) => [model, x]));
     const first = c.one('SELECT MIN(day) d FROM stories WHERE hidden=0')?.d ?? null, tot = c.agg('totals', () => {
       const n = c.one('SELECT COUNT(*) s, COALESCE(SUM(pubs),0) p FROM stories WHERE hidden=0')!;
       c.set('agg_n', n.s);
       return { s: n.s as number, p: n.p as number, sources: c.all('SELECT domain, MAX(publisher) name, COUNT(*) n FROM publications GROUP BY domain ORDER BY n DESC LIMIT 80') };
     });
     return { today, week: isoWeek(today), lastUpdate: c.num('last_update') || null, startedAt: c.num('started_at'), firstDay: first, stories: tot.s, publications: tot.p, defaultView: c.get('default_view'), pending: c.one("SELECT COUNT(*) n FROM stories INDEXED BY stories_ai WHERE ai_status='pending' AND hidden=0")!.n,
-      busy: !!c.one("SELECT 1 x FROM jobs WHERE status='bezig'"), categories: c.all('SELECT id,name FROM categories WHERE active=1 ORDER BY sort'), models: c.models().map((m) => ({ id: m.id, name: m.name, commercial: m.commercial })),
+      busy: !!c.one("SELECT 1 x FROM jobs WHERE status='bezig'"), categories: c.all('SELECT id,name FROM categories WHERE active=1 ORDER BY sort'), models: c.models().map((m) => ({ id: m.id, name: m.name, commercial: m.commercial, photo: photos.get(m.id) ?? null })),
       sources: tot.sources };
   }
   if (p === 'days') {

@@ -16,7 +16,7 @@ export const MODELS: Model[] = [
   ['golf', 'Golf', 'golf(?: ?(?:gti|r|gte|variant|[1-9]|viii|ix))?', 0, 1], ['polo', 'Polo', 'polo(?: gti)?', 0, 1], ['troc', 'T-Roc', 't-?roc', 0, 0],
   ['tcross', 'T-Cross', 't-?cross', 0, 0], ['tiguan', 'Tiguan', 'tiguan', 0, 0], ['tayron', 'Tayron', 'tayron', 0, 0], ['passat', 'Passat', 'passat', 0, 0],
   ['touareg', 'Touareg', 'touareg', 0, 0], ['taigo', 'Taigo', 'taigo', 0, 0], ['id1', 'ID.1 / ID. Every1', 'id\\.? ?(?:1|every ?1)', 0, 1], ['idpolo', 'ID. Polo', 'id\\.? ?(?:polo|2(?:all)?)', 0, 1],
-  ['idcross', 'ID. Cross', 'id\\.? ?cross', 0, 1], ['id3', 'ID.3', 'id\\.? ?3(?: neo)?', 0, 1], ['id4', 'ID.4', 'id\\.? ?4', 0, 1], ['id5', 'ID.5', 'id\\.? ?5', 0, 1],
+  ['idtiguan', 'ID. Tiguan', 'id\\.? ?tiguan', 0, 1], ['idcross', 'ID. Cross', 'id\\.? ?cross', 0, 1], ['id3', 'ID.3', 'id\\.? ?3(?: neo)?', 0, 1], ['id4', 'ID.4', 'id\\.? ?4', 0, 1], ['id5', 'ID.5', 'id\\.? ?5', 0, 1],
   ['id7', 'ID.7', 'id\\.? ?7', 0, 1], ['idbuzz', 'ID. Buzz', 'id\\.? ?buzz', 0, 0], ['arteon', 'Arteon', 'arteon', 0, 0], ['up', 'up!', 'e-?up!?', 0, 1],
   ['transporter', 'Transporter / Multivan', 'transporter|multivan|california', 1, 1], ['caddy', 'Caddy', 'caddy', 1, 1], ['crafter', 'Crafter', 'crafter', 1, 1], ['amarok', 'Amarok', 'amarok', 1, 0],
 ].map(([id, name, pattern, commercial, generic]) => ({ id, name, pattern, commercial, generic }) as Model);
@@ -30,6 +30,7 @@ export function findModels(text: string, models: Model[]): string[] {
   const t = fold(text), vw = VW.test(t);
   let hit = models.filter((m) => (vw || !m.generic) && rx(m.pattern).test(t)).map((m) => m.id);
   if (hit.includes('idpolo') && !/(?<!id\.? ?)polo/.test(t)) hit = hit.filter((x) => x !== 'polo');
+  if (hit.includes('idtiguan') && !/(?<!id\.? ?)tiguan/.test(t)) hit = hit.filter((x) => x !== 'tiguan');
   return hit;
 }
 const ADS = /\b(te koop|occasions?|tweedehands (?:auto|volkswagen|vw)s? kopen|private lease aanbieding|for sale|used cars? for sale|gebrauchtwagen(?:markt| kaufen| angebote)|jahreswagen kaufen|dealer inventory|voorraad(?:auto)?|proefrit aanvragen|bekijk ons aanbod|coupon|gutschein|kortingscode|leasing[- ]?deal|leasingangebot|lease deals?)\b|^gebrauchte?r?s? (?:vw|volkswagen)|\bkm-?stand\b|\b\d{2,3}[.,]\d{3} ?km\b.*€/;

@@ -72,7 +72,12 @@ CREATE INDEX stories_day ON stories(hidden, day);
 DROP INDEX stories_ai;
 CREATE INDEX stories_ai ON stories(ai_status, hidden, first_at DESC);
 CREATE INDEX stories_value ON stories(hidden, importance DESC, first_at DESC, id DESC);
-CREATE TABLE agg (key TEXT PRIMARY KEY, data TEXT NOT NULL, at INTEGER NOT NULL);`];
+CREATE TABLE agg (key TEXT PRIMARY KEY, data TEXT NOT NULL, at INTEGER NOT NULL);`,
+// Versie 6: vrije modelfoto's en het nieuwe model ID. Tiguan
+`CREATE TABLE photos (model TEXT PRIMARY KEY, at INTEGER NOT NULL, ok INTEGER NOT NULL, data BLOB, mime TEXT, author TEXT, license TEXT, license_url TEXT, page TEXT);
+INSERT OR IGNORE INTO models(id,name,pattern,commercial,generic,sort) VALUES ('idtiguan','ID. Tiguan','id\\.? ?tiguan',0,1,12);
+INSERT OR IGNORE INTO story_models SELECT id,'idtiguan' FROM stories WHERE title_src LIKE '%ID. Tiguan%' OR title_src LIKE '%ID.Tiguan%' OR title_src LIKE '%ID Tiguan%';
+DELETE FROM story_models WHERE model='tiguan' AND story_id IN (SELECT story_id FROM story_models WHERE model='idtiguan');`];
 
 export const DEFAULTS: Record<string, string> = {
   access_code: '',

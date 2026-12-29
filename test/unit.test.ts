@@ -7,6 +7,7 @@ import { parseFeed, cleanGoogle, cleanBing, parseGdelt, robotsAllows, extractArt
 import { readAnalysis, parseJson } from '../src/ai.ts';
 import { learn, rank, readInstruction, type Candidate } from '../src/recommend.ts';
 
+import { freeLicense, rightPage } from '../src/photos.ts';
 import { lands, LAND_SQL, detectLang } from '../src/region.ts';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -119,4 +120,10 @@ test('taal van een bericht, met echte koppen', () => {
     ['VW is already upgrading its ID.4 replacement, with more range and faster charging', 'en'], ['Volkswagen hits out at City watchdog over botched car finance scheme', 'en'], ['La Volkswagen Golf è la più venduta del mese', 'it'], ['Volkswagen prepara un nuevo coche para las familias', 'es']];
   for (const [s, l] of T) { const d = detectLang(s); assert.ok(d === l || (d === 'und' && l === 'en'), `${s}: ${d}`); }
   assert.deepEqual(lands('bfmtv.com', 'fr'), ['eu']); assert.deepEqual(lands('onbekend.com', 'und'), []);
+});
+test('modelfoto: alleen vrije licenties en het juiste artikel', () => {
+  for (const l of ['CC BY-SA 4.0', 'CC BY 2.0', 'CC0', 'Public domain']) assert.ok(freeLicense(l), l);
+  for (const l of ['CC BY-NC 4.0', 'CC BY-ND 4.0', 'CC BY-NC-SA 2.0', 'Fair use', '', 'Copyrighted']) assert.ok(!freeLicense(l), l);
+  assert.ok(rightPage('Volkswagen Golf Mk8', 'Volkswagen Golf Mk8')); assert.ok(rightPage('Volkswagen ID. Polo', 'Volkswagen ID. Polo')); assert.ok(!rightPage('Volkswagen ID. series', 'Volkswagen ID. Every1')); assert.ok(!rightPage('Volkswagen', 'Volkswagen Taigo'));
+  assert.deepEqual(findModels('Volkswagen ID. Tiguan onthuld', MODELS), ['idtiguan']); assert.deepEqual(findModels('Volkswagen Tiguan getest', MODELS), ['tiguan']);
 });
